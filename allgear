@@ -1,4 +1,4 @@
--- ==================== WAIT DATA LOADED (từ source phong) ====================
+-- ==================== WAIT DATA LOADED ====================
 while true do
     task.wait()
     if game:IsLoaded() and game.Players.LocalPlayer:FindFirstChild("DataLoaded") then
@@ -6,17 +6,16 @@ while true do
     end
 end
 
--- ==================== AUTO CHỌN PHE MARINES (từ source phong) ====================
-local fn        = cloneref or function(arg) return arg end
-local _players  = fn(game:GetService("Players"))
-local _lp       = _players.LocalPlayer
+-- ==================== AUTO CHỌN PHE MARINES ====================
+local fn       = cloneref or function(arg) return arg end
+local _players = fn(game:GetService("Players"))
+local _lp      = _players.LocalPlayer
 
--- mặc định Marines, đổi thành "Pirates" nếu muốn
 getgenv().PhongTeam = getgenv().PhongTeam or "Marines"
 
 local _minimalGui = _lp.PlayerGui:FindFirstChild("Main (minimal)")
 if _minimalGui then
-    local team = getgenv().PhongTeam
+    local team       = getgenv().PhongTeam
     local chooseTeam = _minimalGui:WaitForChild("ChooseTeam", 5)
     local container  = chooseTeam and chooseTeam:WaitForChild("Container", 5)
 
@@ -28,7 +27,6 @@ if _minimalGui then
         local textButton = frame and frame:WaitForChild("TextButton", 5)
 
         if textButton then
-            -- loop fire signal cho đến khi GUI biến mất (giống QuantumOnyx)
             repeat
                 task.wait()
                 pcall(function() firesignal(textButton.Activated) end)
@@ -38,18 +36,16 @@ if _minimalGui then
     end
 end
 
--- chờ Main GUI chính xuất hiện xong mới chạy tiếp
 repeat task.wait() until _lp.PlayerGui:FindFirstChild("Main")
 print("[BOOT] Main GUI loaded — bắt đầu script\n")
 
--- ==================== LAG FIX — NUCLEAR MAP CLEAR ====================
+-- ==================== LAG FIX ====================
 local function fixLag()
     local Workspace   = game:GetService("Workspace")
     local Lighting    = game:GetService("Lighting")
     local Players     = game:GetService("Players")
     local LocalPlayer = Players.LocalPlayer
 
-    -- xóa map chính (giữ folder rỗng để detect vẫn chạy)
     local map = Workspace:FindFirstChild("Map")
     if map then
         for _, island in ipairs(map:GetChildren()) do
@@ -57,7 +53,6 @@ local function fixLag()
         end
     end
 
-    -- xóa các folder lag khác
     for _, name in ipairs({ "SeaBeasts", "Enemies", "Drops", "FakeIslands", "Effects" }) do
         local obj = Workspace:FindFirstChild(name)
         if obj then
@@ -67,14 +62,11 @@ local function fixLag()
         end
     end
 
-    -- xóa terrain
     pcall(function() Workspace.Terrain:Clear() end)
 
-    -- xóa hiệu ứng lighting
     for _, name in ipairs({
         "Bloom", "DepthOfField", "SunRays",
-        "ColorCorrection", "BlurEffect", "Sky",
-        "Clouds", "Atmosphere",
+        "ColorCorrection", "BlurEffect", "Sky", "Clouds", "Atmosphere",
     }) do
         local obj = Lighting:FindFirstChild(name)
         if obj then pcall(function() obj:Destroy() end) end
@@ -89,7 +81,6 @@ local function fixLag()
         Lighting.OutdoorAmbient = Color3.fromRGB(180, 180, 180)
     end)
 
-    -- xóa particle/effect toàn workspace (trừ character player)
     local EFFECT_CLASSES = {
         ParticleEmitter = true, Trail = true, Smoke = true,
         Fire = true, Sparkles = true, SelectionBox = true,
@@ -109,7 +100,6 @@ local function fixLag()
         end
     end
 
-    -- ép render thấp nhất
     pcall(function()
         settings().Rendering.QualityLevel       = Enum.QualityLevel.Level01
         settings().Rendering.EagerBulkExecution = true
@@ -119,7 +109,6 @@ local function fixLag()
             Enum.SavedQualitySetting.QualityLevel01
     end)
 
-    -- tắt âm thanh
     pcall(function()
         local SS = game:GetService("SoundService")
         SS.AmbientReverb  = Enum.ReverbType.NoReverb
@@ -132,7 +121,6 @@ local function fixLag()
         end
     end)
 
-    -- tắt animation player khác
     pcall(function()
         for _, player in ipairs(Players:GetPlayers()) do
             if player ~= LocalPlayer and player.Character then
@@ -145,7 +133,6 @@ local function fixLag()
         end
     end)
 
-    -- liên tục kill particle mới spawn (Heartbeat)
     game:GetService("RunService").Heartbeat:Connect(function()
         for _, obj in ipairs(Workspace:GetChildren()) do
             local isChar = false
@@ -165,7 +152,6 @@ local function fixLag()
         end
     end)
 
-    -- kill Sky/Atmosphere mới spawn
     Workspace.DescendantAdded:Connect(function(obj)
         if obj:IsA("Sky") or obj:IsA("Clouds") or obj:IsA("Atmosphere") then
             pcall(function() obj:Destroy() end)
@@ -180,23 +166,25 @@ local function fixLag()
         end
     end)
 
-    print("[LAG FIX] Done — map nuked, effects killed, render forced low")
+    print("[LAG FIX] Done")
 end
 
 fixLag()
 
 -- ==================== WEBHOOK CONFIG ====================
 local WEBHOOKS = {
-    full_moon     = "https://discordapp.com/api/webhooks/1576496472504147968/sjBuqtFCsIZCv7Gprw1sFdKlU2ZEQKvKmivaUKk1_cIyGh-dKdX3QlokEoDixN-7y4GV",
-    fruit         = "https://discordapp.com/api/webhooks/1576496304744308896/eDdk7tubvp-AmAuwEe8UPVuQxH4Q8gWA1fA1oV6QEc-mzsamDj7ADQDoU-Y8XbknW-dm",
-    mirage_island = "https://discordapp.com/api/webhooks/1576496583585964184/VrejzeOWNZsUwiC9wKAXiuBq3RivhaQG9Gibmy9aNzwLZkegbvjqM6k1mhau3sxcn-7y",
+    full_moon      = "https://discordapp.com/api/webhooks/1576496472504147968/sjBuqtFCsIZCv7Gprw1sFdKlU2ZEQKvKmivaUKk1_cIyGh-dKdX3QlokEoDixN-7y4GV",
+    near_full_moon = "https://discordapp.com/api/webhooks/1576498477549092994/vHcYQhKkHpqOCKGuaqRErNBoTj5C4xZI3e6oY1yV8CvpvwZNw3xJXI9b9s27zivW7lI6",
+    fruit          = "https://discordapp.com/api/webhooks/1576496304744308896/eDdk7tubvp-AmAuwEe8UPVuQxH4Q8gWA1fA1oV6QEc-mzsamDj7ADQDoU-Y8XbknW-dm",
+    mirage_island  = "https://discordapp.com/api/webhooks/1576496583585964184/VrejzeOWNZsUwiC9wKAXiuBq3RivhaQG9Gibmy9aNzwLZkegbvjqM6k1mhau3sxcn-7y",
 }
 
 -- ==================== SETTINGS ====================
-local HOP_DELAY      = 1
-local SCAN_INTERVAL  = 2
-local MAX_FRUIT_DIST = 3000
-local RESCAN_COOLDOWN = 300
+local HOP_DELAY            = 1
+local SCAN_INTERVAL        = 2
+local MAX_FRUIT_DIST       = 3000
+local RESCAN_COOLDOWN      = 300
+local NEAR_MOON_THRESHOLD  = 10  -- phút — dưới ngưỡng này coi là near full moon
 
 -- ==================== SERVICES ====================
 local Players           = game:GetService("Players")
@@ -223,15 +211,14 @@ local function markVisited(jobId)
     end
 end
 
-if game.JobId and game.JobId ~= "" then
-    markVisited(game.JobId)
-end
+if game.JobId and game.JobId ~= "" then markVisited(game.JobId) end
 
 -- ==================== SENT WEBHOOK CACHE ====================
 local sentCache = {
-    full_moon     = {},
-    fruit         = {},
-    mirage_island = {},
+    full_moon      = {},
+    near_full_moon = {},
+    fruit          = {},
+    mirage_island  = {},
 }
 task.spawn(function()
     while true do
@@ -285,6 +272,39 @@ end
 local function isRealFullMoon()
     local K = Lighting.ClockTime
     return checkMoon() == "Full Moon" and not (K > 5 and K < 12)
+end
+
+-- ==================== NEAR FULL MOON DETECTION ====================
+local function getNearFullMoonStatus()
+    local K    = Lighting.ClockTime
+    local moon = checkMoon()
+
+    if moon == "Full Moon" then
+        -- sắp full moon thật (Will Full Moon In X min)
+        if K > 12 and K < 18 then
+            local minsLeft = math.floor(18 - K)
+            if minsLeft <= NEAR_MOON_THRESHOLD then
+                return true, "Full Moon In " .. minsLeft .. " min"
+            end
+        end
+    end
+
+    if moon == "Next Night" then
+        if K < 12 then
+            local minsLeft = math.floor(18 - K)
+            if minsLeft <= NEAR_MOON_THRESHOLD then
+                return true, "Next Night — Full Moon In " .. minsLeft .. " min"
+            end
+        end
+        if K > 12 then
+            local minsLeft = math.floor(30 - K)
+            if minsLeft <= NEAR_MOON_THRESHOLD then
+                return true, "Next Night — Full Moon In " .. minsLeft .. " min"
+            end
+        end
+    end
+
+    return false, ""
 end
 
 -- ==================== MIRAGE ISLAND DETECTION ====================
@@ -341,6 +361,14 @@ local function findNearestFruit()
     return best, bestHandle, bestDist
 end
 
+-- ==================== JOIN SCRIPT GENERATOR ====================
+local function getJoinScript(jobId)
+    return string.format(
+        [[game:GetService("TeleportService"):TeleportToPlaceInstance(%d, "%s", game.Players.LocalPlayer)]],
+        placeId, jobId
+    )
+end
+
 -- ==================== SERVER INFO ====================
 local function getServerInfo()
     local minute, second = getServerTime()
@@ -368,21 +396,24 @@ local function sendWebhook(webhookType, extraFields)
     sentCache[webhookType][jobId] = true
 
     local colorMap = {
-        full_moon     = 13279692,
-        fruit         = 16739072,
-        mirage_island = 49151,
+        full_moon      = 13279692,
+        near_full_moon = 16763904, -- vàng cam
+        fruit          = 16739072,
+        mirage_island  = 49151,
     }
     local titleMap = {
-        full_moon     = "🌕 Full Moon Detected",
-        fruit         = "🍎 Fruit Spawned Detected",
-        mirage_island = "🌊 Mirage Island Detected",
+        full_moon      = "🌕 Full Moon Detected",
+        near_full_moon = "🌔 Near Full Moon Detected",
+        fruit          = "🍎 Fruit Spawned Detected",
+        mirage_island  = "🌊 Mirage Island Detected",
     }
 
     local fields = {
-        { name = "📋 Job ID",      value = "`" .. jobId .. "`",                       inline = false },
-        { name = "👥 Players",     value = info.playerCount .. "/" .. info.maxPlayers, inline = true  },
-        { name = "⏰ Server Time", value = info.serverTime,                            inline = true  },
-        { name = "🕐 Clock Time", value = info.clockTime,                             inline = true  },
+        { name = "📋 Job ID",      value = "`" .. jobId .. "`",                           inline = false },
+        { name = "🔗 Join Script", value = "```lua\n" .. getJoinScript(jobId) .. "\n```", inline = false },
+        { name = "👥 Players",     value = info.playerCount .. "/" .. info.maxPlayers,     inline = true  },
+        { name = "⏰ Server Time", value = info.serverTime,                                inline = true  },
+        { name = "🕐 Clock Time", value = info.clockTime,                                 inline = true  },
     }
 
     if extraFields then
@@ -471,7 +502,7 @@ local function startScanner()
     print("====================================")
     print(" Blox Fruit Hopper — STARTED")
     print(" Phe: " .. (getgenv().PhongTeam or "Marines"))
-    print(" Full Moon | Fruit | Mirage Island")
+    print(" Full Moon | Near Full Moon | Fruit | Mirage Island")
     print("====================================\n")
 
     while true do
@@ -496,6 +527,17 @@ local function startScanner()
                 { name = "🌕 Moon Phase", value = moonPhase,                               inline = true },
                 { name = "📅 Status",     value = moonDesc ~= "" and moonDesc or "Active", inline = true },
             })
+        else
+            -- === NEAR FULL MOON (chỉ check khi không phải full moon thật) ===
+            local isNear, nearDesc = getNearFullMoonStatus()
+            if isNear then
+                print("[!] NEAR FULL MOON — " .. nearDesc)
+                foundEvent = true
+                sendWebhook("near_full_moon", {
+                    { name = "🌔 Phase",     value = moonPhase, inline = true },
+                    { name = "⏳ Thời Gian", value = nearDesc,  inline = true },
+                })
+            end
         end
 
         -- === FRUIT ===
