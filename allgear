@@ -18,14 +18,12 @@ if _minimalGui then
     local team       = getgenv().PhongTeam
     local chooseTeam = _minimalGui:WaitForChild("ChooseTeam", 5)
     local container  = chooseTeam and chooseTeam:WaitForChild("Container", 5)
-
     if container then
         local teamFolder = team == "Pirates"
             and container:WaitForChild("Pirates", 5)
             or  container:WaitForChild("Marines", 5)
         local frame      = teamFolder and teamFolder:WaitForChild("Frame", 5)
         local textButton = frame and frame:WaitForChild("TextButton", 5)
-
         if textButton then
             repeat
                 task.wait()
@@ -37,7 +35,7 @@ if _minimalGui then
 end
 
 repeat task.wait() until _lp.PlayerGui:FindFirstChild("Main")
-print("[BOOT] Main GUI loaded — bắt đầu script\n")
+print("[BOOT] Main GUI loaded\n")
 
 -- ==================== LAG FIX ====================
 local function fixLag()
@@ -173,18 +171,18 @@ fixLag()
 
 -- ==================== WEBHOOK CONFIG ====================
 local WEBHOOKS = {
-    full_moon      = "https://discordapp.com/api/webhooks/1576496472504147968/sjBuqtFCsIZCv7Gprw1sFdKlU2ZEQKvKmivaUKk1_cIyGh-dKdX3QlokEoDixN-7y4GV",
-    near_full_moon = "https://discordapp.com/api/webhooks/1576498477549092994/vHcYQhKkHpqOCKGuaqRErNBoTj5C4xZI3e6oY1yV8CvpvwZNw3xJXI9b9s27zivW7lI6",
-    fruit          = "https://discordapp.com/api/webhooks/1576496304744308896/eDdk7tubvp-AmAuwEe8UPVuQxH4Q8gWA1fA1oV6QEc-mzsamDj7ADQDoU-Y8XbknW-dm",
-    mirage_island  = "https://discordapp.com/api/webhooks/1576496583585964184/VrejzeOWNZsUwiC9wKAXiuBq3RivhaQG9Gibmy9aNzwLZkegbvjqM6k1mhau3sxcn-7y",
+    full_moon      = "YOUR_FULLMOON_WEBHOOK",
+    near_full_moon = "YOUR_NEAR_FULLMOON_WEBHOOK",
+    fruit          = "YOUR_FRUIT_WEBHOOK",
+    mirage_island  = "YOUR_MIRAGE_ISLAND_WEBHOOK",
 }
 
 -- ==================== SETTINGS ====================
-local HOP_DELAY            = 1
-local SCAN_INTERVAL        = 2
-local MAX_FRUIT_DIST       = 3000
-local RESCAN_COOLDOWN      = 300
-local NEAR_MOON_THRESHOLD  = 10  -- phút — dưới ngưỡng này coi là near full moon
+local HOP_DELAY           = 3
+local SCAN_INTERVAL       = 2
+local MAX_FRUIT_DIST      = 3000
+local RESCAN_COOLDOWN     = 300
+local NEAR_MOON_THRESHOLD = 10
 
 -- ==================== SERVICES ====================
 local Players           = game:GetService("Players")
@@ -196,7 +194,7 @@ local HttpService       = game:GetService("HttpService")
 local LocalPlayer = Players.LocalPlayer
 local placeId     = game.PlaceId
 
--- ==================== VISITED SERVER CACHE ====================
+-- ==================== VISITED SERVER CACHE (từ source phong) ====================
 local VISITED_MAX   = 20
 local _visitedQueue = {}
 local _visitedSet   = {}
@@ -274,13 +272,10 @@ local function isRealFullMoon()
     return checkMoon() == "Full Moon" and not (K > 5 and K < 12)
 end
 
--- ==================== NEAR FULL MOON DETECTION ====================
 local function getNearFullMoonStatus()
     local K    = Lighting.ClockTime
     local moon = checkMoon()
-
     if moon == "Full Moon" then
-        -- sắp full moon thật (Will Full Moon In X min)
         if K > 12 and K < 18 then
             local minsLeft = math.floor(18 - K)
             if minsLeft <= NEAR_MOON_THRESHOLD then
@@ -288,7 +283,6 @@ local function getNearFullMoonStatus()
             end
         end
     end
-
     if moon == "Next Night" then
         if K < 12 then
             local minsLeft = math.floor(18 - K)
@@ -303,11 +297,10 @@ local function getNearFullMoonStatus()
             end
         end
     end
-
     return false, ""
 end
 
--- ==================== MIRAGE ISLAND DETECTION ====================
+-- ==================== MIRAGE ISLAND ====================
 local function detectMirageIsland()
     local map = Workspace:FindFirstChild("Map")
     if not map then return nil end
@@ -336,9 +329,7 @@ local function findNearestFruit()
     local character = LocalPlayer.Character
     local root = character and character:FindFirstChild("HumanoidRootPart")
     if not root then return nil, nil, nil end
-
     local best, bestHandle, bestDist = nil, nil, math.huge
-
     local function checkObj(obj)
         if isWorldFruit(obj) then
             local handle = obj:FindFirstChild("Handle")
@@ -350,18 +341,16 @@ local function findNearestFruit()
             end
         end
     end
-
     for _, obj in ipairs(Workspace:GetChildren()) do
         checkObj(obj)
         if obj:IsA("Folder") or obj:IsA("Model") then
             for _, child in ipairs(obj:GetChildren()) do checkObj(child) end
         end
     end
-
     return best, bestHandle, bestDist
 end
 
--- ==================== JOIN SCRIPT GENERATOR ====================
+-- ==================== JOIN SCRIPT ====================
 local function getJoinScript(jobId)
     return string.format(
         [[game:GetService("TeleportService"):TeleportToPlaceInstance(%d, "%s", game.Players.LocalPlayer)]],
@@ -397,7 +386,7 @@ local function sendWebhook(webhookType, extraFields)
 
     local colorMap = {
         full_moon      = 13279692,
-        near_full_moon = 16763904, -- vàng cam
+        near_full_moon = 16763904,
         fruit          = 16739072,
         mirage_island  = 49151,
     }
@@ -448,7 +437,7 @@ local function sendWebhook(webhookType, extraFields)
     end
 end
 
--- ==================== HOP SERVER ====================
+-- ==================== HOP SERVER (từ source phong) ====================
 local hopping = false
 
 local function hopServer()
@@ -464,6 +453,7 @@ local function hopServer()
 
     local found = false
 
+    -- 100 coroutine song song (QuantumOnyx style từ source phong)
     for page = 1, 100 do
         if found then break end
         task.spawn(function()
@@ -475,6 +465,7 @@ local function hopServer()
                 for jobId, data in pairs(result) do
                     if found then break end
                     local count = type(data) == "table" and (data.Count or data.Players or 0) or 0
+                    -- < 12 người + không trong visited set (từ source phong)
                     if jobId ~= game.JobId and count < 12 and not _visitedSet[jobId] then
                         found = true
                         markVisited(jobId)
@@ -508,7 +499,6 @@ local function startScanner()
     while true do
         local info                = getServerInfo()
         local moonPhase, moonDesc = getMoonDesc()
-        local foundEvent          = false
 
         print(string.format(
             "[SCAN] Job: %s... | Players: %d/%d | Clock: %s | Moon: %s",
@@ -522,17 +512,15 @@ local function startScanner()
         -- === FULL MOON ===
         if isRealFullMoon() then
             print("[!] FULL MOON — " .. moonDesc)
-            foundEvent = true
             sendWebhook("full_moon", {
                 { name = "🌕 Moon Phase", value = moonPhase,                               inline = true },
                 { name = "📅 Status",     value = moonDesc ~= "" and moonDesc or "Active", inline = true },
             })
         else
-            -- === NEAR FULL MOON (chỉ check khi không phải full moon thật) ===
+            -- === NEAR FULL MOON ===
             local isNear, nearDesc = getNearFullMoonStatus()
             if isNear then
                 print("[!] NEAR FULL MOON — " .. nearDesc)
-                foundEvent = true
                 sendWebhook("near_full_moon", {
                     { name = "🌔 Phase",     value = moonPhase, inline = true },
                     { name = "⏳ Thời Gian", value = nearDesc,  inline = true },
@@ -549,7 +537,6 @@ local function startScanner()
                 handle.Position.X, handle.Position.Y, handle.Position.Z)
             local distStr   = string.format("%.0f studs", dist)
             print("[!] FRUIT — " .. fruitName .. " @ " .. distStr)
-            foundEvent = true
             sendWebhook("fruit", {
                 { name = "🍎 Tên Trái", value = fruitName, inline = true },
                 { name = "🔮 Type",     value = fruitType, inline = true },
@@ -562,22 +549,18 @@ local function startScanner()
         local mirage = detectMirageIsland()
         if mirage then
             print("[!] MIRAGE ISLAND spawned!")
-            foundEvent = true
             sendWebhook("mirage_island", {
                 { name = "🌊 Island", value = "Mirage Island (MysticIsland)", inline = true },
                 { name = "✅ Status", value = "Active / Spawned",              inline = true },
             })
         end
 
-        if not foundEvent then
-            print("[~] Không có event — hop sau " .. HOP_DELAY .. "s...\n")
-            task.wait(HOP_DELAY)
-            hopServer()
-            task.wait(8)
-        else
-            print("[✓] Event found! Rescan sau " .. SCAN_INTERVAL .. "s\n")
-            task.wait(SCAN_INTERVAL)
-        end
+        -- gửi webhook xong → hop luôn mọi trường hợp
+        -- visited cache tự chặn không vào lại server cũ
+        print("[~] Scan xong — hop sau " .. HOP_DELAY .. "s...\n")
+        task.wait(HOP_DELAY)
+        hopServer()
+        task.wait(8)
     end
 end
 
