@@ -21,7 +21,6 @@ local Lighting          = fn(game:GetService("Lighting"))
 local Workspace         = fn(game:GetService("Workspace"))
 local HttpService       = fn(game:GetService("HttpService"))
 local RunService        = fn(game:GetService("RunService"))
-local SoundService      = fn(game:GetService("SoundService"))
 local LocalPlayer       = Players.LocalPlayer
 local placeId           = game.PlaceId
 
@@ -127,117 +126,7 @@ repeat task.wait(0.5) until LocalPlayer.PlayerGui:FindFirstChild("Main")
 print("[BOOT] Main GUI ready")
 
 -- ==================== LAG FIX ====================
-local LAG_EFFECT_CLASSES = {
-    ParticleEmitter = true, Trail = true, Smoke = true,
-    Fire = true, Sparkles = true, SelectionBox = true,
-    SelectionSphere = true, BillboardGui = true, SurfaceGui = true,
-}
-
-local function isPlayerChar(obj)
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p.Character == obj then return true end
-    end
-    return false
-end
-
-local function purgeEffects(root)
-    for _, desc in ipairs(root:GetDescendants()) do
-        if LAG_EFFECT_CLASSES[desc.ClassName] then
-            pcall(function() desc:Destroy() end)
-        end
-    end
-end
-
-local function fixLag()
-    local map = Workspace:FindFirstChild("Map")
-    if map then
-        for _, island in ipairs(map:GetChildren()) do
-            pcall(function() island:Destroy() end)
-        end
-    end
-    for _, name in ipairs({ "SeaBeasts", "Enemies", "Drops", "FakeIslands", "Effects" }) do
-        local obj = Workspace:FindFirstChild(name)
-        if obj then
-            for _, child in ipairs(obj:GetChildren()) do
-                pcall(function() child:Destroy() end)
-            end
-        end
-    end
-    pcall(function() Workspace.Terrain:Clear() end)
-    for _, name in ipairs({
-        "Bloom", "DepthOfField", "SunRays", "ColorCorrection",
-        "BlurEffect", "Sky", "Clouds", "Atmosphere",
-    }) do
-        local obj = Lighting:FindFirstChild(name)
-        if obj then pcall(function() obj:Destroy() end) end
-    end
-    pcall(function()
-        Lighting.GlobalShadows  = false
-        Lighting.FogEnd         = 100000
-        Lighting.FogStart       = 100000
-        Lighting.Brightness     = 1
-        Lighting.Ambient        = Color3.fromRGB(180, 180, 180)
-        Lighting.OutdoorAmbient = Color3.fromRGB(180, 180, 180)
-    end)
-    for _, obj in ipairs(Workspace:GetChildren()) do
-        if not isPlayerChar(obj) then purgeEffects(obj) end
-    end
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer and p.Character then
-            for _, desc in ipairs(p.Character:GetDescendants()) do
-                if desc:IsA("Animator") or desc:IsA("ParticleEmitter") or desc:IsA("Trail") then
-                    pcall(function() desc:Destroy() end)
-                end
-            end
-        end
-    end
-    pcall(function()
-        settings().Rendering.QualityLevel       = Enum.QualityLevel.Level01
-        settings().Rendering.EagerBulkExecution = true
-        UserSettings():GetService("UserGameSettings").SavedQualityLevel =
-            Enum.SavedQualitySetting.QualityLevel01
-    end)
-    pcall(function()
-        SoundService.AmbientReverb  = Enum.ReverbType.NoReverb
-        SoundService.DistanceFactor = 1
-        SoundService.DopplerScale   = 0
-        for _, s in ipairs(Workspace:GetDescendants()) do
-            if s:IsA("Sound") then
-                pcall(function() s.Volume = 0; s.Playing = false end)
-            end
-        end
-    end)
-    RunService.Heartbeat:Connect(function()
-        for _, obj in ipairs(Workspace:GetChildren()) do
-            if not isPlayerChar(obj) then
-                for _, desc in ipairs(obj:GetDescendants()) do
-                    if desc:IsA("ParticleEmitter") or desc:IsA("Fire")
-                        or desc:IsA("Smoke") or desc:IsA("Sparkles") or desc:IsA("Trail")
-                    then
-                        pcall(function() desc:Destroy() end)
-                    end
-                end
-            end
-        end
-    end)
-    Workspace.DescendantAdded:Connect(function(obj)
-        if obj:IsA("Sky") or obj:IsA("Clouds") or obj:IsA("Atmosphere") then
-            pcall(function() obj:Destroy() end)
-        end
-    end)
-    Lighting.DescendantAdded:Connect(function(obj)
-        if obj:IsA("Sky") or obj:IsA("Clouds") or obj:IsA("Atmosphere")
-            or obj:IsA("BlurEffect") or obj:IsA("DepthOfField")
-            or obj:IsA("SunRaysEffect") or obj:IsA("BloomEffect")
-        then
-            pcall(function() obj:Destroy() end)
-        end
-    end)
-    print("[LAG FIX] Done")
-end
-
 -- ==================== MOON TEXTURE ID (multi-sea) ====================
--- IMPORTANT: must be read BEFORE fixLag() destroys Sky/FantasySky objects
 local MOON_TEX = {
     full       = "http://www.roblox.com/asset/?id=9709149431",
     next_night = "http://www.roblox.com/asset/?id=9709149052",
@@ -512,7 +401,6 @@ local function hopServer()
                     found = true
                     markVisited(c.jobId)
                     print(string.format("[HOP] → %s (%d players)", c.jobId, c.count))
-                    task.delay(5, fixLag)
                     pcall(function() browser:InvokeServer("teleport", c.jobId) end)
                     signal:Fire()
                 end
