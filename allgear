@@ -33,15 +33,14 @@ getgenv().CheckPlaceId3 = getgenv().CheckPlaceId3 or 7449423635
 -- ==================== CONFIG ====================
 local CONFIG = {
     team               = getgenv().PhongTeam or "Marines",
-    hopDelay           = 3,
-    scanInterval       = 2,
     maxFruitDist       = 3000,
-    webhookCacheTTL    = 300,
     nearMoonThreshold  = 10,
     maxPlayersPerHop   = 12,
     hopTimeout         = 8,
-    visitedCacheMax    = 20,
+    visitedCacheMax    = 50,
     serverBrowserPages = 100,
+    scanWaitBeforeHop  = 3,   -- seconds to wait after scan before hopping
+    postHopWait        = 8,   -- seconds to wait after teleport fires
 }
 
 -- ==================== HOVER CONFIG ====================
@@ -67,60 +66,40 @@ local HoverState = {
 
 -- ==================== WEBHOOKS ====================
 local WEBHOOKS = {
-    full_moon      = "YOUR_FULLMOON_WEBHOOK",
-    near_full_moon = "YOUR_NEAR_FULLMOON_WEBHOOK",
-    fruit          = "YOUR_FRUIT_WEBHOOK",
-    mirage_island  = "YOUR_MIRAGE_ISLAND_WEBHOOK",
-    night          = "YOUR_NIGHT_WEBHOOK",
+    full_moon      = "https://discordapp.com/api/webhooks/1576496472504147968/sjBuqtFCsIZCv7Gprw1sFdKlU2ZEQKvKmivaUKk1_cIyGh-dKdX3QlokEoDixN-7y4GV",
+    near_full_moon = "https://discordapp.com/api/webhooks/1576498477549092994/vHcYQhKkHpqOCKGuaqRErNBoTj5C4xZI3e6oY1yV8CvpvwZNw3xJXI9b9s27zivW7lI6",
+    night          = "https://discordapp.com/api/webhooks/1576514016895836320/51hU09Z00fH7tkCivJBOCadTuLM1U3Zts7MhDLmTUHbr4NuTAYML7NCi_9c_xs0Rb5HD",
+    mirage_island  = "https://discordapp.com/api/webhooks/1576496583585964184/VrejzeOWNZsUwiC9wKAXiuBq3RivhaQG9Gibmy9aNzwLZkegbvjqM6k1mhau3sxcn-7y",
+    fruit          = "https://discordapp.com/api/webhooks/1576496304744308896/eDdk7tubvp-AmAuwEe8UPVuQxH4Q8gWA1fA1oV6QEc-mzsamDj7ADQDoU-Y8XbknW-dm",
 }
 
 local WEBHOOK_META = {
     full_moon      = { color = 13279692, title = "🌕 Full Moon Detected"      },
     near_full_moon = { color = 16763904, title = "🌔 Near Full Moon Detected" },
-    fruit          = { color = 16739072, title = "🍎 Fruit Spawned Detected"  },
+    night          = { color = 3355443,  title = "🌙 Night Detected"          },
     mirage_island  = { color = 49151,    title = "🌊 Mirage Island Detected"  },
-    night          = { color = 3355443,  title = "🌙 Night Time Detected"     },
+    fruit          = { color = 16739072, title = "🍎 Fruit Spawned Detected"  },
 }
 
--- ==================== STATE ====================
-local State = {
-    hopping       = false,
-    visitedQueue  = {},
-    visitedSet    = {},
-    lastTimeOfDay = "Day",
-    sentCache     = {
-        full_moon      = {},
-        near_full_moon = {},
-        fruit          = {},
-        mirage_island  = {},
-        night          = {},
-    },
+-- ==================== VISITED SERVER CACHE ====================
+-- Persistent across hops — prevents re-entering old servers
+local Visited = {
+    queue = {},
+    set   = {},
 }
 
-if game.JobId ~= "" then
-    State.visitedSet[game.JobId] = true
-    table.insert(State.visitedQueue, game.JobId)
-end
-
--- ==================== VISITED CACHE ====================
 local function markVisited(jobId)
-    if not jobId or jobId == "" or State.visitedSet[jobId] then return end
-    State.visitedSet[jobId] = true
-    table.insert(State.visitedQueue, jobId)
-    if #State.visitedQueue > CONFIG.visitedCacheMax then
-        local oldest = table.remove(State.visitedQueue, 1)
-        State.visitedSet[oldest] = nil
+    if not jobId or jobId == "" or Visited.set[jobId] then return end
+    Visited.set[jobId] = true
+    table.insert(Visited.queue, jobId)
+    if #Visited.queue > CONFIG.visitedCacheMax then
+        local oldest = table.remove(Visited.queue, 1)
+        Visited.set[oldest] = nil
     end
 end
 
-task.spawn(function()
-    while true do
-        task.wait(CONFIG.webhookCacheTTL)
-        for k in pairs(State.sentCache) do State.sentCache[k] = {} end
-        State.lastTimeOfDay = "Day"
-        print("[CACHE] Webhook cache flushed")
-    end
-end)
+-- mark current server immediately on load
+if game.JobId ~= "" then markVisited(game.JobId) end
 
 -- ==================== TEAM SELECT ====================
 local function selectTeam()
@@ -281,7 +260,6 @@ local function getMoonTextureId()
     return nil
 end
 
--- ==================== CHECK MOON ====================
 local function checkMoon()
     local tex = getMoonTextureId()
     if tex == nil                 then return "Unknown"   end
@@ -304,12 +282,10 @@ local function getServerTime()
     return min, sec
 end
 
--- ==================== CHECK DAY / NIGHT ====================
 -- Night: ClockTime >= 18 or ClockTime < 5
-local function checkClockTime()
+local function isNightTime()
     local K = Lighting.ClockTime
-    if K >= 18 or K < 5 then return "Night" end
-    return "Day"
+    return K >= 18 or K < 5
 end
 
 -- ==================== MOON DESCRIPTION ====================
@@ -332,13 +308,13 @@ local function getMoonDescription()
     return floor, ""
 end
 
--- ==================== REAL FULL MOON ====================
+-- Full Moon = texture matches AND not in the fake-moon day window (5 < K < 12)
 local function isRealFullMoon()
     local K = Lighting.ClockTime
     return checkMoon() == "Full Moon" and not (K > 5 and K < 12)
 end
 
--- ==================== NEAR FULL MOON ====================
+-- Near Full Moon = moon will go full within nearMoonThreshold minutes
 local function getNearFullMoonStatus()
     local K    = Lighting.ClockTime
     local moon = checkMoon()
@@ -360,25 +336,9 @@ local function getNearFullMoonStatus()
 end
 
 -- ==================== WORLD EVENTS ====================
-local function detectWorldEvents()
-    local map    = Workspace:FindFirstChild("Map")
-    local origin = Workspace:FindFirstChild("_WorldOrigin")
-    local events = {
-        mirage_island      = false,
-        prehistoric_island = false,
-        frozen_dimension   = false,
-    }
-    if map then
-        events.mirage_island      = map:FindFirstChild("MysticIsland")      ~= nil
-        events.prehistoric_island = map:FindFirstChild("PrehistoricIsland") ~= nil
-    end
-    if origin then
-        local locs = origin:FindFirstChild("Locations")
-        if locs then
-            events.frozen_dimension = locs:FindFirstChild("Frozen Dimension") ~= nil
-        end
-    end
-    return events
+local function detectMirageIsland()
+    local map = Workspace:FindFirstChild("Map")
+    return map and map:FindFirstChild("MysticIsland") ~= nil
 end
 
 -- ==================== FRUIT DETECTION ====================
@@ -403,6 +363,7 @@ local function findNearestFruit()
     if not root then return nil, nil, nil end
 
     local best, bestHandle, bestDist = nil, nil, math.huge
+
     local function check(obj)
         if isWorldFruit(obj) then
             local handle = obj:FindFirstChild("Handle")
@@ -421,6 +382,7 @@ local function findNearestFruit()
             for _, child in ipairs(obj:GetChildren()) do check(child) end
         end
     end
+
     return best, bestHandle, bestDist
 end
 
@@ -456,7 +418,7 @@ local function httpRequest(url, method, body, headers)
     return res
 end
 
--- ==================== WEBHOOK ====================
+-- ==================== WEBHOOK SENDER ====================
 local function sendWebhook(webhookType, extraFields)
     local url  = WEBHOOKS[webhookType]
     local meta = WEBHOOK_META[webhookType]
@@ -467,9 +429,8 @@ local function sendWebhook(webhookType, extraFields)
 
     local info  = getServerInfo()
     local jobId = info.jobId
-    if State.sentCache[webhookType][jobId] then return end
-    State.sentCache[webhookType][jobId] = true
 
+    -- base fields every webhook shares
     local fields = {
         { name = "📋 Job ID",      value = "`" .. jobId .. "`",                           inline = false },
         { name = "🔗 Join Script", value = "```lua\n" .. getJoinScript(jobId) .. "\n```", inline = false },
@@ -494,22 +455,24 @@ local function sendWebhook(webhookType, extraFields)
     task.spawn(function()
         local res = httpRequest(url, "POST", payload, { ["Content-Type"] = "application/json" })
         if res then
-            print(string.format("[SENT] %s → %s", webhookType, tostring(res.StatusCode)))
+            print(string.format("[SENT] %s → HTTP %s", webhookType, tostring(res.StatusCode)))
         else
-            State.sentCache[webhookType][jobId] = nil
+            warn("[SENT FAILED] " .. webhookType)
         end
     end)
 end
 
 -- ==================== SERVER HOP ====================
-local function hopServer()
-    if State.hopping then return false end
-    State.hopping = true
+-- Visited set persists across teleports (getgenv) so old servers stay blocked
+getgenv()._visitedSet   = getgenv()._visitedSet   or Visited.set
+getgenv()._visitedQueue = getgenv()._visitedQueue or Visited.queue
+Visited.set   = getgenv()._visitedSet
+Visited.queue = getgenv()._visitedQueue
 
+local function hopServer()
     local browser = ReplicatedStorage:FindFirstChild("__ServerBrowser")
     if not browser or not browser:IsA("RemoteFunction") then
         warn("[HOP] __ServerBrowser not found")
-        State.hopping = false
         return false
     end
 
@@ -522,14 +485,19 @@ local function hopServer()
             if found then return end
             local ok, result = pcall(function() return browser:InvokeServer(page) end)
             if ok and type(result) == "table" and not found then
+                -- collect + sort by player count ascending (emptier = less lag)
                 local candidates = {}
                 for jobId, data in pairs(result) do
                     local count = type(data) == "table" and (data.Count or data.Players or 0) or 0
-                    if jobId ~= game.JobId and count < CONFIG.maxPlayersPerHop and not State.visitedSet[jobId] then
+                    if  jobId ~= game.JobId
+                        and not Visited.set[jobId]
+                        and count < CONFIG.maxPlayersPerHop
+                    then
                         table.insert(candidates, { jobId = jobId, count = count })
                     end
                 end
                 table.sort(candidates, function(a, b) return a.count < b.count end)
+
                 for _, c in ipairs(candidates) do
                     if found then break end
                     found = true
@@ -544,9 +512,11 @@ local function hopServer()
     end
 
     local t0 = os.clock()
-    while not found and os.clock() - t0 < CONFIG.hopTimeout do task.wait(0.05) end
+    while not found and os.clock() - t0 < CONFIG.hopTimeout do
+        task.wait(0.05)
+    end
+
     signal:Destroy()
-    State.hopping = false
     if not found then warn("[HOP] No suitable server found") end
     return found
 end
@@ -601,27 +571,19 @@ local function applyHover(char)
     local t = 0
     HoverState.connection = RunService.Heartbeat:Connect(function(dt)
         if not getgenv().HoverEnabled then
-            if HoverState.bodyVelocity then
-                HoverState.bodyVelocity.Velocity = Vector3.zero
-            end
+            if HoverState.bodyVelocity then HoverState.bodyVelocity.Velocity = Vector3.zero end
             return
         end
         if not root or not root.Parent then
-            if HoverState.connection then
-                HoverState.connection:Disconnect()
-                HoverState.connection = nil
-            end
+            if HoverState.connection then HoverState.connection:Disconnect() HoverState.connection = nil end
             return
         end
-
         t += dt * HoverConfig.swaySpeed
         local swayX = math.sin(t)       * HoverConfig.swayAmplitude
         local swayZ = math.cos(t * 0.7) * HoverConfig.swayAmplitude
         local swayY = math.sin(t * 1.3) * 0.05
-
         local diff       = HoverState.targetPos - root.Position
         local correction = diff * 8
-
         HoverState.bodyVelocity.Velocity = Vector3.new(
             swayX + correction.X,
             swayY + correction.Y,
@@ -635,16 +597,11 @@ local function applyHover(char)
 end
 
 local function stopHover(char)
-    if HoverState.connection then
-        HoverState.connection:Disconnect()
-        HoverState.connection = nil
-    end
+    if HoverState.connection then HoverState.connection:Disconnect() HoverState.connection = nil end
     if char then
         cleanHoverParts(char)
         local humanoid = char:FindFirstChildWhichIsA("Humanoid")
-        if humanoid then
-            pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
-        end
+        if humanoid then pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end) end
     end
     HoverState.bodyVelocity = nil
     HoverState.bodyGyro     = nil
@@ -656,10 +613,7 @@ end
 local function hookCharacter(char)
     char:WaitForChild("HumanoidRootPart", 10)
     char:WaitForChild("Humanoid", 10)
-    if getgenv().HoverEnabled then
-        task.wait(0.5)
-        applyHover(char)
-    end
+    if getgenv().HoverEnabled then task.wait(0.5) applyHover(char) end
 end
 
 if HoverState.charConn then HoverState.charConn:Disconnect() end
@@ -668,22 +622,18 @@ HoverState.charConn = LocalPlayer.CharacterAdded:Connect(function(char)
 end)
 if LocalPlayer.Character then hookCharacter(LocalPlayer.Character) end
 
--- ==================== HOVER PUBLIC API ====================
 function StartHover()
     getgenv().HoverEnabled = true
     local char = LocalPlayer.Character
     if char then applyHover(char) else warn("[HOVER] No character") end
 end
-
 function StopHover()
     getgenv().HoverEnabled = false
     stopHover(LocalPlayer.Character)
 end
-
 function ToggleHover()
     if getgenv().HoverEnabled then StopHover() else StartHover() end
 end
-
 function SetHoverHeight(h)
     HoverConfig.height = h
     if HoverState.active and LocalPlayer.Character then
@@ -692,7 +642,6 @@ function SetHoverHeight(h)
     end
     print("[HOVER] Height → " .. h)
 end
-
 getgenv().StartHover     = StartHover
 getgenv().StopHover      = StopHover
 getgenv().ToggleHover    = ToggleHover
@@ -700,133 +649,138 @@ getgenv().SetHoverHeight = SetHoverHeight
 
 StartHover()
 
--- ==================== MAIN SCAN LOOP ====================
-local function startScanner()
+-- ==================== SINGLE SCAN PASS ====================
+--[[
+    Flow per server:
+    1. Join + data loaded
+    2. Scan once — evaluate all conditions
+    3. Fire webhooks based on PRIORITY:
+         FULL MOON     → send full_moon   | suppress night webhook
+         NEAR MOON     → send near_moon   | suppress night webhook
+         NIGHT only    → send night (with moon info)
+         MIRAGE ISLAND → send mirage_island (independent, always fires if present)
+    4. Wait scanWaitBeforeHop seconds
+    5. Hop to new server (never visited before)
+    6. Repeat on new server
+]]
+local function runScanAndHop()
     print("============================================")
     print("  Blox Fruit Hopper — ONLINE")
     print("  Team   : " .. CONFIG.team)
-    print("  Checks : Full Moon | Near Moon | Fruit | Mirage | Night | Hover")
+    print("  Flow   : Join → Scan → Webhook → Hop")
     print("============================================\n")
 
     while true do
-        local info               = getServerInfo()
+        local info             = getServerInfo()
+        local moon             = checkMoon()
         local clockFloor, moonDesc = getMoonDescription()
-        local moon               = checkMoon()
-        local timeOfDay          = checkClockTime()
-        local worldEvents        = detectWorldEvents()
-
-        -- ============================================================
-        --  PRIORITY LOGIC:
-        --  full moon   → send full_moon,   skip night
-        --  near moon   → send near_full_moon, skip night
-        --  night only  → send night (only on Day→Night transition)
-        --  day         → nothing moon/night related
-        -- ============================================================
-        local moonEventFired = false
+        local night            = isNightTime()
+        local mirageActive     = detectMirageIsland()
+        local fullMoon         = isRealFullMoon()
+        local isNear, nearDesc = getNearFullMoonStatus()
+        local fruit, handle, dist = findNearestFruit()
 
         print(string.format(
-            "[SCAN] JobId: %s… | Players: %d/%d | Clock: %s | Moon: %s | ToD: %s | Hover: %s",
+            "[SCAN] Server: %s… | Players: %d/%d | Clock: %s | Moon: %s | Night: %s | Mirage: %s | Fruit: %s",
             info.jobId:sub(1, 12),
             info.playerCount,
             info.maxPlayers,
             info.clockTime,
             moon,
-            timeOfDay,
-            tostring(getgenv().HoverEnabled)
+            tostring(night),
+            tostring(mirageActive),
+            fruit and getFruitDisplayName(fruit) or "none"
         ))
 
-        -- === FULL MOON (highest priority) ===
-        if isRealFullMoon() then
+        -- ============================================================
+        --  MOON / NIGHT PRIORITY TREE
+        --
+        --  Priority 1: Full Moon  → fire full_moon, block night
+        --  Priority 2: Near Moon  → fire near_moon, block night
+        --  Priority 3: Night only → fire night (includes moon phase info)
+        --  Night webhook NEVER fires when full moon or near moon fires
+        -- ============================================================
+        local moonEventFired = false
+
+        if fullMoon then
+            -- Priority 1 — Real Full Moon
             moonEventFired = true
-            print("[!] FULL MOON — " .. moonDesc)
+            print("[!] FULL MOON DETECTED — " .. moonDesc)
             sendWebhook("full_moon", {
-                { name = "🌕 Moon Phase",  value = moon,                                    inline = true },
-                { name = "🕐 Clock",       value = tostring(clockFloor),                    inline = true },
-                { name = "📅 Status",      value = moonDesc ~= "" and moonDesc or "Active", inline = true },
-                { name = "🌃 Time of Day", value = timeOfDay,                               inline = true },
+                { name = "🌕 Moon Phase",  value = moon,                                    inline = true  },
+                { name = "🕐 Clock",       value = tostring(clockFloor),                    inline = true  },
+                { name = "📅 Status",      value = moonDesc ~= "" and moonDesc or "Active", inline = true  },
+                { name = "🌃 Night",       value = tostring(night),                         inline = true  },
             })
-        end
 
-        -- === NEAR FULL MOON (second priority, only if full moon didn't fire) ===
-        if not moonEventFired then
-            local isNear, nearDesc = getNearFullMoonStatus()
-            if isNear then
-                moonEventFired = true
-                print("[!] NEAR FULL MOON — " .. nearDesc)
-                sendWebhook("near_full_moon", {
-                    { name = "🌔 Phase",     value = moon,                 inline = true },
-                    { name = "⏳ Countdown", value = nearDesc,             inline = true },
-                    { name = "🕐 Clock",     value = tostring(clockFloor), inline = true },
-                })
-            end
-        end
+        elseif isNear then
+            -- Priority 2 — Near Full Moon
+            moonEventFired = true
+            print("[!] NEAR FULL MOON — " .. nearDesc)
+            sendWebhook("near_full_moon", {
+                { name = "🌔 Moon Phase",  value = moon,                 inline = true },
+                { name = "⏳ Countdown",   value = nearDesc,             inline = true },
+                { name = "🕐 Clock",       value = tostring(clockFloor), inline = true },
+            })
 
-        -- === NIGHT (only fires if NO moon event fired + Day→Night transition) ===
-        -- If it's night but full moon / near moon already fired → stay silent on night webhook
-        if not moonEventFired
-            and timeOfDay == "Night"
-            and State.lastTimeOfDay == "Day"
-        then
-            -- build a readable moon phase line
-            -- e.g. "Bad Moon" / "Next Night — Will Full Moon In 8 Minutes" / "Full Moon — Fake Moon"
-            local moonPhaseLine = moon
-            if moonDesc ~= "" then
-                moonPhaseLine = moon .. " — " .. moonDesc
-            end
-
-            print("[!] NIGHT — no moon event, sending night webhook | Moon: " .. moonPhaseLine)
+        elseif night then
+            -- Priority 3 — Night with no moon event
+            -- Includes full moon phase + detail so the reader knows moon state
+            local moonDetail = moonDesc ~= "" and moonDesc or "No active moon event"
+            print("[!] NIGHT DETECTED — Moon: " .. moon .. " | " .. moonDetail)
             sendWebhook("night", {
-                { name = "🌙 Time of Day",   value = "Night",           inline = true  },
-                { name = "🕐 Clock Time",    value = info.clockTime,    inline = true  },
-                { name = "🌕 Moon Phase",    value = moon,              inline = false },
-                { name = "📋 Moon Detail",   value = moonDesc ~= "" and moonDesc or "No active moon event", inline = false },
+                { name = "🌙 Time of Day", value = "Night",       inline = true  },
+                { name = "🕐 Clock Time",  value = info.clockTime, inline = true  },
+                { name = "🌕 Moon Phase",  value = moon,           inline = false },
+                { name = "📋 Moon Detail", value = moonDetail,     inline = false },
             })
         end
 
-        -- track transition every tick regardless
-        State.lastTimeOfDay = timeOfDay
-
-        -- === FRUIT ===
-        local fruit, handle, dist = findNearestFruit()
-        if fruit and handle then
-            local name    = getFruitDisplayName(fruit)
-            local ftype   = fruit:GetAttribute("FruitType") or "Unknown"
-            local pos     = string.format("X:%.0f Y:%.0f Z:%.0f",
-                handle.Position.X, handle.Position.Y, handle.Position.Z)
-            local distStr = string.format("%.0f studs", dist)
-            print("[!] FRUIT — " .. name .. " @ " .. distStr)
-            sendWebhook("fruit", {
-                { name = "🍎 Name",     value = name,    inline = true },
-                { name = "🔮 Type",     value = ftype,   inline = true },
-                { name = "📍 Position", value = pos,     inline = true },
-                { name = "📏 Distance", value = distStr, inline = true },
-            })
-        end
-
-        -- === MIRAGE ISLAND ===
-        if worldEvents.mirage_island then
-            print("[!] MIRAGE ISLAND detected!")
+        -- ============================================================
+        --  MIRAGE ISLAND — independent, fires regardless of moon state
+        -- ============================================================
+        if mirageActive then
+            print("[!] MIRAGE ISLAND DETECTED!")
             sendWebhook("mirage_island", {
-                { name = "🌊 Island", value = "Mirage Island (MysticIsland)", inline = true },
-                { name = "✅ Status", value = "Active / Spawned",             inline = true },
+                { name = "🌊 Island",      value = "Mirage Island (MysticIsland)", inline = true },
+                { name = "✅ Status",      value = "Active / Spawned",             inline = true },
+                { name = "🌕 Moon Phase",  value = moon,                           inline = true },
             })
         end
 
-        -- === PREHISTORIC ISLAND ===
-        if worldEvents.prehistoric_island then
-            print("[!] PREHISTORIC ISLAND active!")
+        -- ============================================================
+        --  FRUIT — independent, fires regardless of moon/night/mirage
+        -- ============================================================
+        if fruit and handle then
+            local fruitName = getFruitDisplayName(fruit)
+            local fruitType = fruit:GetAttribute("FruitType") or "Unknown"
+            local fruitPos  = string.format("X:%.0f Y:%.0f Z:%.0f",
+                handle.Position.X, handle.Position.Y, handle.Position.Z)
+            local distStr   = string.format("%.0f studs", dist)
+            print("[!] FRUIT DETECTED — " .. fruitName .. " @ " .. distStr)
+            sendWebhook("fruit", {
+                { name = "🍎 Fruit Name",  value = fruitName, inline = true  },
+                { name = "🔮 Type",        value = fruitType, inline = true  },
+                { name = "📍 Position",    value = fruitPos,  inline = false },
+                { name = "📏 Distance",    value = distStr,   inline = true  },
+                { name = "🌕 Moon Phase",  value = moon,      inline = true  },
+            })
         end
 
-        -- === FROZEN DIMENSION ===
-        if worldEvents.frozen_dimension then
-            print("[!] FROZEN DIMENSION active!")
-        end
+        -- ============================================================
+        --  WAIT THEN HOP
+        -- ============================================================
+        print(string.format(
+            "[~] Scan done — moonEvent: %s | mirage: %s | hopping in %ds…\n",
+            tostring(moonEventFired),
+            tostring(mirageActive),
+            CONFIG.scanWaitBeforeHop
+        ))
 
-        print(string.format("[~] Scan done — hopping in %ds\n", CONFIG.hopDelay))
-        task.wait(CONFIG.hopDelay)
+        task.wait(CONFIG.scanWaitBeforeHop)
         hopServer()
-        task.wait(8)
+        task.wait(CONFIG.postHopWait)
     end
 end
 
-task.spawn(startScanner)
+task.spawn(runScanAndHop)
