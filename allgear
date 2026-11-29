@@ -236,15 +236,14 @@ local function fixLag()
     print("[LAG FIX] Done")
 end
 
-fixLag()
-
 -- ==================== MOON TEXTURE ID (multi-sea) ====================
+-- IMPORTANT: must be read BEFORE fixLag() destroys Sky/FantasySky objects
 local MOON_TEX = {
     full       = "http://www.roblox.com/asset/?id=9709149431",
     next_night = "http://www.roblox.com/asset/?id=9709149052",
 }
 
-local function getMoonTextureId()
+local function readMoonTextureId()
     local pid = game.PlaceId
     local L   = Lighting
     if pid == getgenv().CheckPlaceId3 then
@@ -260,6 +259,14 @@ local function getMoonTextureId()
     return nil
 end
 
+-- Cache the texture NOW before fixLag wipes the Sky
+local _cachedMoonTex = readMoonTextureId()
+print("[MOON] Cached texture before lagfix: " .. tostring(_cachedMoonTex))
+
+local function getMoonTextureId()
+    return _cachedMoonTex
+end
+
 local function checkMoon()
     local tex = getMoonTextureId()
     if tex == nil                 then return "Unknown"   end
@@ -267,6 +274,8 @@ local function checkMoon()
     if tex == MOON_TEX.next_night then return "Next Night" end
     return "Bad Moon"
 end
+
+fixLag()
 
 -- ==================== CLOCK HELPERS ====================
 local function getClockFloor()
@@ -422,7 +431,7 @@ end
 local function sendWebhook(webhookType, extraFields)
     local url  = WEBHOOKS[webhookType]
     local meta = WEBHOOK_META[webhookType]
-    if not url or url:find("YOUR_") then
+    if not url or url == "" then
         warn("[Webhook] Not configured: " .. webhookType)
         return
     end
