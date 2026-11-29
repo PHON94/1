@@ -33,7 +33,7 @@ getgenv().CheckPlaceId3 = getgenv().CheckPlaceId3 or 7449423635
 -- ==================== CONFIG ====================
 local CONFIG = {
     team               = getgenv().PhongTeam or "Marines",
-    hopDelay           = 1,
+    hopDelay           = 3,
     scanInterval       = 2,
     maxFruitDist       = 3000,
     webhookCacheTTL    = 300,
@@ -67,11 +67,11 @@ local HoverState = {
 
 -- ==================== WEBHOOKS ====================
 local WEBHOOKS = {
-    full_moon      = "https://discordapp.com/api/webhooks/1576496472504147968/sjBuqtFCsIZCv7Gprw1sFdKlU2ZEQKvKmivaUKk1_cIyGh-dKdX3QlokEoDixN-7y4GV",
-    near_full_moon = "https://discordapp.com/api/webhooks/1576498477549092994/vHcYQhKkHpqOCKGuaqRErNBoTj5C4xZI3e6oY1yV8CvpvwZNw3xJXI9b9s27zivW7lI6",
-    fruit          = "https://discordapp.com/api/webhooks/1576496304744308896/eDdk7tubvp-AmAuwEe8UPVuQxH4Q8gWA1fA1oV6QEc-mzsamDj7ADQDoU-Y8XbknW-dm",
-    mirage_island  = "https://discordapp.com/api/webhooks/1576496583585964184/VrejzeOWNZsUwiC9wKAXiuBq3RivhaQG9Gibmy9aNzwLZkegbvjqM6k1mhau3sxcn-7y",
-    night          = "https://discordapp.com/api/webhooks/1576514016895836320/51hU09Z00fH7tkCivJBOCadTuLM1U3Zts7MhDLmTUHbr4NuTAYML7NCi_9c_xs0Rb5HD",
+    full_moon      = "YOUR_FULLMOON_WEBHOOK",
+    near_full_moon = "YOUR_NEAR_FULLMOON_WEBHOOK",
+    fruit          = "YOUR_FRUIT_WEBHOOK",
+    mirage_island  = "YOUR_MIRAGE_ISLAND_WEBHOOK",
+    night          = "YOUR_NIGHT_WEBHOOK",
 }
 
 local WEBHOOK_META = {
@@ -767,12 +767,19 @@ local function startScanner()
             and timeOfDay == "Night"
             and State.lastTimeOfDay == "Day"
         then
-            print("[!] NIGHT — no moon event, sending night webhook")
+            -- build a readable moon phase line
+            -- e.g. "Bad Moon" / "Next Night — Will Full Moon In 8 Minutes" / "Full Moon — Fake Moon"
+            local moonPhaseLine = moon
+            if moonDesc ~= "" then
+                moonPhaseLine = moon .. " — " .. moonDesc
+            end
+
+            print("[!] NIGHT — no moon event, sending night webhook | Moon: " .. moonPhaseLine)
             sendWebhook("night", {
-                { name = "🌙 Time of Day", value = "Night",                              inline = true  },
-                { name = "🕐 Clock Time",  value = info.clockTime,                       inline = true  },
-                { name = "🌕 Moon Phase",  value = moon,                                 inline = true  },
-                { name = "📅 Moon Status", value = moonDesc ~= "" and moonDesc or "—",  inline = true  },
+                { name = "🌙 Time of Day",   value = "Night",           inline = true  },
+                { name = "🕐 Clock Time",    value = info.clockTime,    inline = true  },
+                { name = "🌕 Moon Phase",    value = moon,              inline = false },
+                { name = "📋 Moon Detail",   value = moonDesc ~= "" and moonDesc or "No active moon event", inline = false },
             })
         end
 
