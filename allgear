@@ -249,10 +249,9 @@ local function getMoonDescription()
     return floor, ""
 end
 
--- Full Moon = texture matches AND not in the fake-moon day window (5 < K < 12)
+-- Full Moon = texture matches full moon texture ID
 local function isRealFullMoon()
-    local K = Lighting.ClockTime
-    return checkMoon() == "Full Moon" and not (K > 5 and K < 12)
+    return checkMoon() == "Full Moon"
 end
 
 -- Near Full Moon = moon will go full within nearMoonThreshold minutes
@@ -643,6 +642,12 @@ local function runScanAndHop()
 
         local scanStart = tick()
         while tick() - scanStart < SCAN_DURATION do
+            -- DEBUG: print raw texture so we can verify match
+            local _rawTex = readMoonTextureId()
+            print("[DEBUG] PlaceId=" .. tostring(game.PlaceId)
+                .. " | rawTex=" .. tostring(_rawTex)
+                .. " | fullTex=" .. MOON_TEX.full)
+
             local info             = getServerInfo()
             local moon             = checkMoon()
             local clockFloor, moonDesc = getMoonDescription()
@@ -691,7 +696,7 @@ local function runScanAndHop()
                     { name = "🕐 Clock",       value = tostring(clockFloor), inline = true },
                 })
 
-            elseif night and not fired.night and not fired.fullMoon and not fired.nearMoon then
+            elseif night and not fired.night and not fired.fullMoon and not fired.nearMoon and moon ~= "Full Moon" then
                 fired.night = true
                 local moonDetail = moonDesc ~= "" and moonDesc or "No active moon event"
                 print("[!] NIGHT DETECTED — Moon: " .. moon .. " | " .. moonDetail)
