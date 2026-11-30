@@ -126,6 +126,48 @@ repeat task.wait(0.5) until LocalPlayer.PlayerGui:FindFirstChild("Main")
 print("[BOOT] Main GUI ready")
 
 -- ==================== LAG FIX ====================
+-- ==================== EFFECT CLEANUP (no Sky removal) ====================
+-- Strip visual noise only — Sky/FantasySky are kept intact for moon detection
+local STRIP_CLASSES = {
+    ParticleEmitter = true, Trail = true,
+    Fire = true, Smoke = true, Sparkles = true,
+}
+
+local function isPlayerChar(obj)
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p.Character == obj then return true end
+    end
+    return false
+end
+
+local function stripEffects(root)
+    for _, desc in ipairs(root:GetDescendants()) do
+        if STRIP_CLASSES[desc.ClassName] then
+            pcall(function() desc:Destroy() end)
+        end
+    end
+end
+
+-- one-time pass on load
+for _, obj in ipairs(Workspace:GetChildren()) do
+    if not isPlayerChar(obj) then stripEffects(obj) end
+end
+
+-- continuous guard — destroy new particles as they spawn
+RunService.Heartbeat:Connect(function()
+    for _, obj in ipairs(Workspace:GetChildren()) do
+        if not isPlayerChar(obj) then
+            for _, desc in ipairs(obj:GetDescendants()) do
+                if STRIP_CLASSES[desc.ClassName] then
+                    pcall(function() desc:Destroy() end)
+                end
+            end
+        end
+    end
+end)
+
+print("[EFFECTS] Strip running — Sky kept for moon detection")
+
 -- ==================== MOON TEXTURE ID (multi-sea) ====================
 local MOON_TEX = {
     full       = "http://www.roblox.com/asset/?id=9709149431",
@@ -148,12 +190,9 @@ local function readMoonTextureId()
     return nil
 end
 
--- Cache the texture NOW before fixLag wipes the Sky
-local _cachedMoonTex = readMoonTextureId()
-print("[MOON] Cached texture before lagfix: " .. tostring(_cachedMoonTex))
-
+-- Read moon texture live every scan (fixLag removed — Sky is never destroyed)
 local function getMoonTextureId()
-    return _cachedMoonTex
+    return readMoonTextureId()
 end
 
 local function checkMoon()
@@ -568,113 +607,146 @@ local function runScanAndHop()
     print("============================================\n")
 
     while true do
-        local info             = getServerInfo()
-        local moon             = checkMoon()
-        local clockFloor, moonDesc = getMoonDescription()
-        local night            = isNightTime()
-        local mirageActive     = detectMirageIsland()
-        local fullMoon         = isRealFullMoon()
-        local isNear, nearDesc = getNearFullMoonStatus()
-        local fruit, handle, dist = findNearestFruit()
+        -- ============================================================
+        --  PHASE 1: Wait for Sky to replicate (max 5s) before scanning
+        -- ============================================================
+        local _skyWait = 0
+        while readMoonTextureId() == nil or readMoonTextureId() == "" do
+            task.wait(0.5)
+            _skyWait = _skyWait + 0.5
+            if _skyWait >= 5 then
+                print("[MOON] Sky not found after 5s — continuing anyway")
+                break
+            end
+        end
+        print("[MOON] Live texture: " .. tostring(getMoonTextureId()))
 
+        -- ============================================================
+        --  PHASE 2: Continuous scan for 10 seconds
+        --  Each event type fires webhook at most ONCE per server (no spam)
+        -- ============================================================
+        local SCAN_DURATION = 10  -- seconds to scan per server
+        local SCAN_TICK     = 1   -- check every 1 second
+
+        -- Fired flags — reset each server
+        local fired = {
+            fullMoon  = false,
+            nearMoon  = false,
+            night     = false,
+            mirage    = false,
+            fruit     = false,
+        }
+
+        local scanStart = tick()
+        while tick() - scanStart < SCAN_DURATION do
+            local info             = getServerInfo()
+            local moon             = checkMoon()
+            local clockFloor, moonDesc = getMoonDescription()
+            local night            = isNightTime()
+            local mirageActive     = detectMirageIsland()
+            local fullMoon         = isRealFullMoon()
+            local isNear, nearDesc = getNearFullMoonStatus()
+            local fruit, handle, dist = findNearestFruit()
+            local elapsed          = math.floor(tick() - scanStart)
+
+            print(string.format(
+                "[SCAN %ds] Server: %s… | Clock: %s | Moon: %s | Night: %s | Mirage: %s | Fruit: %s",
+                elapsed,
+                info.jobId:sub(1, 12),
+                info.clockTime,
+                moon,
+                tostring(night),
+                tostring(mirageActive),
+                fruit and getFruitDisplayName(fruit) or "none"
+            ))
+
+            -- --------------------------------------------------------
+            --  MOON / NIGHT PRIORITY TREE (each fires at most once)
+            --  Priority 1: Full Moon  → send full_moon,   block night
+            --  Priority 2: Near Moon  → send near_moon,   block night
+            --  Priority 3: Night only → send night (with moon info)
+            -- --------------------------------------------------------
+            if fullMoon and not fired.fullMoon then
+                fired.fullMoon = true
+                fired.night    = true  -- suppress night webhook this server
+                print("[!] FULL MOON DETECTED — " .. moonDesc)
+                sendWebhook("full_moon", {
+                    { name = "🌕 Moon Phase",  value = moon,                                    inline = true  },
+                    { name = "🕐 Clock",       value = tostring(clockFloor),                    inline = true  },
+                    { name = "📅 Status",      value = moonDesc ~= "" and moonDesc or "Active", inline = true  },
+                    { name = "🌃 Night",       value = tostring(night),                         inline = true  },
+                })
+
+            elseif isNear and not fired.nearMoon and not fired.fullMoon then
+                fired.nearMoon = true
+                fired.night    = true  -- suppress night webhook this server
+                print("[!] NEAR FULL MOON — " .. nearDesc)
+                sendWebhook("near_full_moon", {
+                    { name = "🌔 Moon Phase",  value = moon,                 inline = true },
+                    { name = "⏳ Countdown",   value = nearDesc,             inline = true },
+                    { name = "🕐 Clock",       value = tostring(clockFloor), inline = true },
+                })
+
+            elseif night and not fired.night and not fired.fullMoon and not fired.nearMoon then
+                fired.night = true
+                local moonDetail = moonDesc ~= "" and moonDesc or "No active moon event"
+                print("[!] NIGHT DETECTED — Moon: " .. moon .. " | " .. moonDetail)
+                sendWebhook("night", {
+                    { name = "🌙 Time of Day", value = "Night",        inline = true  },
+                    { name = "🕐 Clock Time",  value = info.clockTime, inline = true  },
+                    { name = "🌕 Moon Phase",  value = moon,           inline = false },
+                    { name = "📋 Moon Detail", value = moonDetail,     inline = false },
+                })
+            end
+
+            -- --------------------------------------------------------
+            --  MIRAGE ISLAND — independent, fires once per server
+            -- --------------------------------------------------------
+            if mirageActive and not fired.mirage then
+                fired.mirage = true
+                print("[!] MIRAGE ISLAND DETECTED!")
+                sendWebhook("mirage_island", {
+                    { name = "🌊 Island",      value = "Mirage Island (MysticIsland)", inline = true },
+                    { name = "✅ Status",      value = "Active / Spawned",             inline = true },
+                    { name = "🌕 Moon Phase",  value = moon,                           inline = true },
+                })
+            end
+
+            -- --------------------------------------------------------
+            --  FRUIT — independent, fires once per server
+            -- --------------------------------------------------------
+            if fruit and handle and not fired.fruit then
+                fired.fruit = true
+                local fruitName = getFruitDisplayName(fruit)
+                local fruitType = fruit:GetAttribute("FruitType") or "Unknown"
+                local fruitPos  = string.format("X:%.0f Y:%.0f Z:%.0f",
+                    handle.Position.X, handle.Position.Y, handle.Position.Z)
+                local distStr   = string.format("%.0f studs", dist)
+                print("[!] FRUIT DETECTED — " .. fruitName .. " @ " .. distStr)
+                sendWebhook("fruit", {
+                    { name = "🍎 Fruit Name",  value = fruitName, inline = true  },
+                    { name = "🔮 Type",        value = fruitType, inline = true  },
+                    { name = "📍 Position",    value = fruitPos,  inline = false },
+                    { name = "📏 Distance",    value = distStr,   inline = true  },
+                    { name = "🌕 Moon Phase",  value = moon,      inline = true  },
+                })
+            end
+
+            task.wait(SCAN_TICK)
+        end
+
+        -- ============================================================
+        --  PHASE 3: Scan done → HOP
+        -- ============================================================
         print(string.format(
-            "[SCAN] Server: %s… | Players: %d/%d | Clock: %s | Moon: %s | Night: %s | Mirage: %s | Fruit: %s",
-            info.jobId:sub(1, 12),
-            info.playerCount,
-            info.maxPlayers,
-            info.clockTime,
-            moon,
-            tostring(night),
-            tostring(mirageActive),
-            fruit and getFruitDisplayName(fruit) or "none"
+            "[~] 10s scan done — fullMoon:%s nearMoon:%s night:%s mirage:%s fruit:%s | hopping…\n",
+            tostring(fired.fullMoon),
+            tostring(fired.nearMoon),
+            tostring(fired.night),
+            tostring(fired.mirage),
+            tostring(fired.fruit)
         ))
 
-        -- ============================================================
-        --  MOON / NIGHT PRIORITY TREE
-        --
-        --  Priority 1: Full Moon  → fire full_moon, block night
-        --  Priority 2: Near Moon  → fire near_moon, block night
-        --  Priority 3: Night only → fire night (includes moon phase info)
-        --  Night webhook NEVER fires when full moon or near moon fires
-        -- ============================================================
-        local moonEventFired = false
-
-        if fullMoon then
-            -- Priority 1 — Real Full Moon
-            moonEventFired = true
-            print("[!] FULL MOON DETECTED — " .. moonDesc)
-            sendWebhook("full_moon", {
-                { name = "🌕 Moon Phase",  value = moon,                                    inline = true  },
-                { name = "🕐 Clock",       value = tostring(clockFloor),                    inline = true  },
-                { name = "📅 Status",      value = moonDesc ~= "" and moonDesc or "Active", inline = true  },
-                { name = "🌃 Night",       value = tostring(night),                         inline = true  },
-            })
-
-        elseif isNear then
-            -- Priority 2 — Near Full Moon
-            moonEventFired = true
-            print("[!] NEAR FULL MOON — " .. nearDesc)
-            sendWebhook("near_full_moon", {
-                { name = "🌔 Moon Phase",  value = moon,                 inline = true },
-                { name = "⏳ Countdown",   value = nearDesc,             inline = true },
-                { name = "🕐 Clock",       value = tostring(clockFloor), inline = true },
-            })
-
-        elseif night then
-            -- Priority 3 — Night with no moon event
-            -- Includes full moon phase + detail so the reader knows moon state
-            local moonDetail = moonDesc ~= "" and moonDesc or "No active moon event"
-            print("[!] NIGHT DETECTED — Moon: " .. moon .. " | " .. moonDetail)
-            sendWebhook("night", {
-                { name = "🌙 Time of Day", value = "Night",       inline = true  },
-                { name = "🕐 Clock Time",  value = info.clockTime, inline = true  },
-                { name = "🌕 Moon Phase",  value = moon,           inline = false },
-                { name = "📋 Moon Detail", value = moonDetail,     inline = false },
-            })
-        end
-
-        -- ============================================================
-        --  MIRAGE ISLAND — independent, fires regardless of moon state
-        -- ============================================================
-        if mirageActive then
-            print("[!] MIRAGE ISLAND DETECTED!")
-            sendWebhook("mirage_island", {
-                { name = "🌊 Island",      value = "Mirage Island (MysticIsland)", inline = true },
-                { name = "✅ Status",      value = "Active / Spawned",             inline = true },
-                { name = "🌕 Moon Phase",  value = moon,                           inline = true },
-            })
-        end
-
-        -- ============================================================
-        --  FRUIT — independent, fires regardless of moon/night/mirage
-        -- ============================================================
-        if fruit and handle then
-            local fruitName = getFruitDisplayName(fruit)
-            local fruitType = fruit:GetAttribute("FruitType") or "Unknown"
-            local fruitPos  = string.format("X:%.0f Y:%.0f Z:%.0f",
-                handle.Position.X, handle.Position.Y, handle.Position.Z)
-            local distStr   = string.format("%.0f studs", dist)
-            print("[!] FRUIT DETECTED — " .. fruitName .. " @ " .. distStr)
-            sendWebhook("fruit", {
-                { name = "🍎 Fruit Name",  value = fruitName, inline = true  },
-                { name = "🔮 Type",        value = fruitType, inline = true  },
-                { name = "📍 Position",    value = fruitPos,  inline = false },
-                { name = "📏 Distance",    value = distStr,   inline = true  },
-                { name = "🌕 Moon Phase",  value = moon,      inline = true  },
-            })
-        end
-
-        -- ============================================================
-        --  WAIT THEN HOP
-        -- ============================================================
-        print(string.format(
-            "[~] Scan done — moonEvent: %s | mirage: %s | hopping in %ds…\n",
-            tostring(moonEventFired),
-            tostring(mirageActive),
-            CONFIG.scanWaitBeforeHop
-        ))
-
-        task.wait(CONFIG.scanWaitBeforeHop)
         hopServer()
         task.wait(CONFIG.postHopWait)
     end
