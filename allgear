@@ -1,3 +1,9 @@
+print("============================================")
+print("  Blox Fruit Hopper — v1.3.0")
+print("  By: Axiom")
+print("  Flow: Join → Sky wait → Scan 10s → Hop")
+print("============================================")
+
 -- ==================== WAIT FOR DATA ====================
 do
     local elapsed = 0
@@ -751,9 +757,3 @@ local function runScanAndHop()
 end
 
 task.spawn(runScanAndHop)
-
-print("============================================")
-print("  Blox Fruit Hopper — v1.3.0")
-print("  By: phong")
-print("  Flow: Join → Sky wait → Scan 10s → Hop")
-print("============================================")
