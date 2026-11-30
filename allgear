@@ -1,6 +1,6 @@
 print("============================================")
-print("  Blox Fruit Hopper — v1.3.0")
-print("  By: Axiom")
+print("  Blox Fruit Hopper — v1.3.3")
+print("  By: Phong")
 print("  Flow: Join → Sky wait → Scan 10s → Hop")
 print("============================================")
 
@@ -174,39 +174,32 @@ end)
 
 print("[EFFECTS] Strip running — Sky kept for moon detection")
 
--- ==================== MOON TEXTURE ID (multi-sea) ====================
-local MOON_TEX = {
-    full       = "http://www.roblox.com/asset/?id=9709149431",
-    next_night = "http://www.roblox.com/asset/?id=9709149052",
-}
-
-local function readMoonTextureId()
-    local pid = game.PlaceId
-    local L   = Lighting
-    if pid == getgenv().CheckPlaceId3 then
-        local sky = L:FindFirstChild("Sky")
-        return sky and sky.MoonTextureId or ""
-    elseif pid == getgenv().CheckPlaceId2 then
-        local sky = L:FindFirstChild("FantasySky")
-        return sky and sky.MoonTextureId or ""
-    elseif pid == getgenv().CheckPlaceId then
-        local sky = L:FindFirstChild("Sky")
-        return sky and sky.MoonTextureId or ""
-    end
-    return nil
-end
-
--- Read moon texture live every scan (fixLag removed — Sky is never destroyed)
-local function getMoonTextureId()
-    return readMoonTextureId()
-end
-
+-- ==================== MOON DETECTION ====================
+-- Priority 1: Lighting.MoonPhase attribute (5 = Full Moon, 4 = Next Night)
+-- Priority 2: Fallback Sky.MoonTextureId suffix match
 local function checkMoon()
-    local tex = getMoonTextureId()
-    if tex == nil                 then return "Unknown"   end
-    if tex == MOON_TEX.full       then return "Full Moon"  end
-    if tex == MOON_TEX.next_night then return "Next Night" end
+    local moonPhase = Lighting:GetAttribute("MoonPhase")
+
+    if moonPhase ~= nil then
+        if moonPhase == 5 then return "Full Moon"  end
+        if moonPhase == 4 then return "Next Night" end
+        return "Bad Moon"
+    end
+
+    local sky       = Lighting:FindFirstChildOfClass("Sky")
+    local textureId = sky and sky.MoonTextureId
+    local suffix    = textureId and textureId:match("%d+$")
+
+    if suffix == "9709149431" then return "Full Moon"  end
+    if suffix == "9709149052" then return "Next Night" end
     return "Bad Moon"
+end
+
+-- Used by Sky-wait loop: returns non-empty when moon data is ready
+local function readMoonTextureId()
+    if Lighting:GetAttribute("MoonPhase") ~= nil then return "attr" end
+    local sky = Lighting:FindFirstChildOfClass("Sky")
+    return sky and sky.MoonTextureId or ""
 end
 
 -- ==================== CLOCK HELPERS ====================
@@ -254,21 +247,24 @@ local function isRealFullMoon()
     return checkMoon() == "Full Moon"
 end
 
--- Near Full Moon = moon will go full within nearMoonThreshold minutes
+-- Near Full Moon:
+--   - "Next Night" phase → always near full moon (next cycle incoming)
+--   - "Full Moon" but daytime window (K > 12 and K < 18) → countdown near
 local function getNearFullMoonStatus()
     local K    = Lighting.ClockTime
     local moon = checkMoon()
 
+    -- Next Night = full moon is coming next cycle → always fire near_full_moon
+    if moon == "Next Night" then
+        local left = K < 18 and math.floor(18 - K) or math.floor(30 - K)
+        return true, "Next Night — Full Moon In ~" .. left .. " min"
+    end
+
+    -- Full Moon but in pre-night daytime window → countdown
     if moon == "Full Moon" and K > 12 and K < 18 then
         local left = math.floor(18 - K)
         if left <= CONFIG.nearMoonThreshold then
             return true, "Full Moon In " .. left .. " min"
-        end
-    end
-    if moon == "Next Night" then
-        local left = K < 12 and math.floor(18 - K) or math.floor(30 - K)
-        if left <= CONFIG.nearMoonThreshold then
-            return true, "Next Night — Full Moon In " .. left .. " min"
         end
     end
 
