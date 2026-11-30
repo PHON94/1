@@ -1,5 +1,5 @@
 print("============================================")
-print("  Blox Fruit Hopper — v1.3.3")
+print("  Blox Fruit Hopper — v1.3.4")
 print("  By: Phong")
 print("  Flow: Join → Sky wait → Scan 10s → Hop")
 print("============================================")
@@ -618,8 +618,6 @@ local function runScanAndHop()
                 break
             end
         end
-        print("[MOON] Live texture: " .. tostring(getMoonTextureId()))
-
         -- ============================================================
         --  PHASE 2: Continuous scan for 10 seconds
         --  Each event type fires webhook at most ONCE per server (no spam)
