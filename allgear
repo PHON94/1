@@ -203,8 +203,6 @@ local function checkMoon()
     return "Bad Moon"
 end
 
-fixLag()
-
 -- ==================== CLOCK HELPERS ====================
 local function getClockFloor()
     return math.floor(Lighting.ClockTime)
@@ -756,6 +754,6 @@ task.spawn(runScanAndHop)
 
 print("============================================")
 print("  Blox Fruit Hopper — v1.3.0")
-print("  By: Phongdz")
+print("  By: phong")
 print("  Flow: Join → Sky wait → Scan 10s → Hop")
 print("============================================")
