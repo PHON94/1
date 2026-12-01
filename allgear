@@ -1,6 +1,6 @@
 print("============================================")
-print("  Blox Fruit Hopper — v1.3.0")
-print("  By: Axiom")
+print("  Blox Fruit Hopper — v1.3.5")
+print("  By: Phong")
 print("  Flow: Join → Sky wait → Scan 10s → Hop")
 print("============================================")
 
@@ -76,6 +76,8 @@ local WEBHOOKS = {
     night          = "https://discordapp.com/api/webhooks/1576514016895836320/51hU09Z00fH7tkCivJBOCadTuLM1U3Zts7MhDLmTUHbr4NuTAYML7NCi_9c_xs0Rb5HD",
     mirage_island  = "https://discordapp.com/api/webhooks/1576496583585964184/VrejzeOWNZsUwiC9wKAXiuBq3RivhaQG9Gibmy9aNzwLZkegbvjqM6k1mhau3sxcn-7y",
     fruit          = "https://discordapp.com/api/webhooks/1576496304744308896/eDdk7tubvp-AmAuwEe8UPVuQxH4Q8gWA1fA1oV6QEc-mzsamDj7ADQDoU-Y8XbknW-dm",
+    old_server     = "https://discord.com/api/webhooks/1576936451445231638/ZRamcxWN9llZJImHZq_dTLBNrc9zGvor-QLlC6bKTbYv-kOv1fWXkEyQsBJc4c2IyCxY",
+    leg_haki       = "https://discord.com/api/webhooks/1577197074011787285/jR6M5Ecto-NabO9kO1vCscQuXwaOElsC6-aio4-OWQ2tndjLPPf7TId7cIuHf6fmf8IH",
 }
 
 local WEBHOOK_META = {
@@ -84,6 +86,8 @@ local WEBHOOK_META = {
     night          = { color = 3355443,  title = "🌙 Night Detected"          },
     mirage_island  = { color = 49151,    title = "🌊 Mirage Island Detected"  },
     fruit          = { color = 16739072, title = "🍎 Fruit Spawned Detected"  },
+    old_server     = { color = 16711680, title = "⏳ Old Server Detected (4h+)"          },
+    leg_haki       = { color = 10038562, title = "🥊 Legendary Haki Color Dealer Found!" },
 }
 
 -- ==================== VISITED SERVER CACHE ====================
@@ -598,6 +602,29 @@ StartHover()
     5. Hop to new server (never visited before)
     6. Repeat on new server
 ]]
+-- ==================== LEGENDARY HAKI DETECTION ====================
+-- Gọi remote CommF_ hỏi server có dealer bán Legendary Haki color không
+-- Trả về { spawned=true, name="Hot pink", timeLeft="120" } hoặc { spawned=false } hoặc nil
+local _CommF = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("CommF_")
+
+local function checkLegendaryHaki()
+    if not _CommF then return nil end
+    local ok, response = pcall(function()
+        return _CommF:InvokeServer("ColorsDealer", "1")
+    end)
+    if not ok or response == nil or response == false or response == 0 then
+        return { spawned = false }
+    end
+    local str    = tostring(response)
+    local name   = str:gsub("%d+", ""):gsub("^[%p%s]+", ""):gsub("[%p%s]+$", "")
+    local number = str:match("%d+")
+    return {
+        spawned  = true,
+        name     = name ~= "" and name or str,
+        timeLeft = number,
+    }
+end
+
 local function runScanAndHop()
     print("============================================")
     print("  Blox Fruit Hopper — ONLINE")
@@ -632,7 +659,14 @@ local function runScanAndHop()
             night     = false,
             mirage    = false,
             fruit     = false,
+            oldServer = false,
+            legHaki   = false,
         }
+
+        -- Check server age via workspace.DistributedGameTime (seconds since server start)
+        local serverAgeSec  = workspace.DistributedGameTime
+        local serverAgeHours = serverAgeSec / 3600
+        local ageDisplay    = string.format("%dh %dm", math.floor(serverAgeHours), math.floor((serverAgeHours % 1) * 60))
 
         local scanStart = tick()
         while tick() - scanStart < SCAN_DURATION do
@@ -727,6 +761,40 @@ local function runScanAndHop()
                     { name = "📏 Distance",    value = distStr,   inline = true  },
                     { name = "🌕 Moon Phase",  value = moon,      inline = true  },
                 })
+            end
+
+            -- --------------------------------------------------------
+            --  OLD SERVER — fires once if server age >= 4 hours
+            -- --------------------------------------------------------
+            if not fired.oldServer and serverAgeHours >= 4 then
+                fired.oldServer = true
+                print("[!] OLD SERVER DETECTED — Age: " .. ageDisplay)
+                sendWebhook("old_server", {
+                    { name = "⏳ Server Age",   value = ageDisplay,                                    inline = true  },
+                    { name = "🆔 Job ID",       value = info.jobId,                                  inline = false },
+                    { name = "👥 Players",      value = info.playerCount .. "/" .. info.maxPlayers,  inline = true  },
+                    { name = "🌕 Moon Phase",   value = moon,                                        inline = true  },
+                    { name = "🕐 Clock Time",   value = info.clockTime,                              inline = true  },
+                })
+            end
+
+            -- --------------------------------------------------------
+            --  LEGENDARY HAKI — fires once if dealer is active this server
+            -- --------------------------------------------------------
+            if not fired.legHaki then
+                local haki = checkLegendaryHaki()
+                if haki and haki.spawned then
+                    fired.legHaki = true
+                    local timeStr = haki.timeLeft and (haki.timeLeft .. "s left") or "Unknown"
+                    print("[!] LEGENDARY HAKI DEALER — " .. haki.name .. " | " .. timeStr)
+                    sendWebhook("leg_haki", {
+                        { name = "🥊 Color",      value = haki.name,                                    inline = true  },
+                        { name = "⏱ Time Left",  value = timeStr,                                      inline = true  },
+                        { name = "🆔 Job ID",     value = info.jobId,                                   inline = false },
+                        { name = "👥 Players",    value = info.playerCount .. "/" .. info.maxPlayers,   inline = true  },
+                        { name = "🕐 Clock Time", value = info.clockTime,                               inline = true  },
+                    })
+                end
             end
 
             task.wait(SCAN_TICK)
