@@ -1,5 +1,5 @@
 print("============================================")
-print("  Blox Fruit Hopper — v1.3.6")
+print("  Blox Fruit Hopper — v1.3.7")
 print("  By: Phong")
 print("  Flow: Join → Sky wait → Scan 10s → Hop")
 print("============================================")
@@ -648,30 +648,32 @@ local function checkLegendaryHaki()
     local ok, response = pcall(function()
         return _CommF:InvokeServer("ColorsDealer", "1")
     end)
+    print("[HAKI] Raw response: " .. tostring(response))
     if not ok or response == nil or response == false or response == 0 then
         return { spawned = false }
     end
     local str    = tostring(response)
-    local name   = str:gsub("%d+", ""):gsub("^[%p%s]+", ""):gsub("[%p%s]+$", "")
     local number = str:match("%d+")
-    local finalName = name ~= "" and name or str
 
-    -- Chỉ legendary mới gửi webhook, màu khác bỏ qua
+    -- Chỉ legendary mới gửi webhook — check raw response chứa tên legendary không
     local isLegendary = false
+    local matchedName = ""
     for _, legName in ipairs(LEGENDARY_HAKI_NAMES) do
-        if finalName:lower():find(legName:lower(), 1, true) then
+        if str:lower():find(legName:lower(), 1, true) then
             isLegendary = true
+            matchedName = legName
             break
         end
     end
 
     if not isLegendary then
+        print("[HAKI] Not legendary — skipping: " .. str)
         return { spawned = false }
     end
 
     return {
         spawned  = true,
-        name     = finalName,
+        name     = matchedName,
         timeLeft = number,
     }
 end
