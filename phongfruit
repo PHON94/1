@@ -144,7 +144,8 @@ local function getLevel()
     return "N/A"
 end
 
--- UI -------------------------------------------------------------------------
+-- UI: PHONG FRUIT COLLECTOR / RGB GLASS WIDE -------------------------------
+local TweenService = game:GetService("TweenService")
 local oldGui = PlayerGui:FindFirstChild("PhongFruitCollectorUI")
 if oldGui then oldGui:Destroy() end
 
@@ -157,138 +158,156 @@ gui.Parent = PlayerGui
 
 local main = Instance.new("Frame")
 main.Name = "Main"
-main.Size = UDim2.fromOffset(370, 290)
-main.Position = UDim2.new(0, 28, 0.35, 0)
-main.BackgroundColor3 = Color3.fromRGB(18, 19, 29)
-main.BackgroundTransparency = 1
+main.Size = UDim2.fromOffset(760, 430)
+main.Position = UDim2.new(0.5, -380, 0.5, -215)
+main.BackgroundColor3 = Color3.fromRGB(7, 10, 22)
+main.BackgroundTransparency = 0.16
 main.ClipsDescendants = true
 main.BorderSizePixel = 0
 main.Parent = gui
-
-local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 14)
-mainCorner.Parent = main
-
-local backgroundImage = Instance.new("ImageLabel")
-backgroundImage.Name = "FurinaBackground"
-backgroundImage.BackgroundTransparency = 1
-backgroundImage.Size = UDim2.fromScale(1, 1)
-backgroundImage.Position = UDim2.fromScale(0, 0)
-backgroundImage.ScaleType = Enum.ScaleType.Crop
-backgroundImage.ImageTransparency = 0.15
-backgroundImage.Image = "rbxthumb://type=Asset&id=127999807187961&w=420&h=420"
-backgroundImage.ZIndex = 0   -- nằm dưới tất cả — chỉ làm nền
-backgroundImage.Parent = main
-Instance.new("UICorner", backgroundImage).CornerRadius = UDim.new(0, 14)
-
-
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 22)
 
 local mainStroke = Instance.new("UIStroke")
-mainStroke.Color = Color3.fromRGB(119, 88, 255)
-mainStroke.Thickness = 1.35
-mainStroke.Transparency = 0.12
+mainStroke.Thickness = 2
+mainStroke.Transparency = 0.04
+mainStroke.Color = Color3.fromRGB(90, 210, 255)
 mainStroke.Parent = main
+local borderGradient = Instance.new("UIGradient")
+borderGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 45, 190)),
+    ColorSequenceKeypoint.new(0.18, Color3.fromRGB(120, 65, 255)),
+    ColorSequenceKeypoint.new(0.38, Color3.fromRGB(0, 210, 255)),
+    ColorSequenceKeypoint.new(0.58, Color3.fromRGB(40, 255, 150)),
+    ColorSequenceKeypoint.new(0.78, Color3.fromRGB(255, 220, 55)),
+    ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 45, 190)),
+})
+borderGradient.Parent = mainStroke
+TweenService:Create(borderGradient, TweenInfo.new(9, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), {Rotation = 360}):Play()
 
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1, 0, 0, 54)
-header.BackgroundColor3 = Color3.fromRGB(29, 27, 47)
-header.BackgroundTransparency = 0.55
-header.BorderSizePixel = 0
-header.Parent = main
-Instance.new("UICorner", header).CornerRadius = UDim.new(0, 14)
+local backgroundTint = Instance.new("Frame")
+backgroundTint.Name = "GlassTint"
+backgroundTint.Size = UDim2.fromScale(1, 1)
+backgroundTint.BackgroundColor3 = Color3.fromRGB(12, 17, 38)
+backgroundTint.BackgroundTransparency = 0.25
+backgroundTint.BorderSizePixel = 0
+backgroundTint.ZIndex = 0
+backgroundTint.Parent = main
+Instance.new("UICorner", backgroundTint).CornerRadius = UDim.new(0, 22)
+local tintGradient = Instance.new("UIGradient")
+tintGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(35, 12, 68)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(8, 26, 53)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(10, 48, 55)),
+})
+tintGradient.Rotation = 25
+tintGradient.Parent = backgroundTint
 
-local headerCover = Instance.new("Frame")
-headerCover.Size = UDim2.new(1, 0, 0, 14)
-headerCover.Position = UDim2.new(0, 0, 1, -14)
-headerCover.BackgroundColor3 = header.BackgroundColor3
-headerCover.BackgroundTransparency = 0.55
-headerCover.BorderSizePixel = 0
-headerCover.Parent = header
-
-local logo = Instance.new("TextLabel")
-logo.BackgroundTransparency = 1
-logo.Position = UDim2.fromOffset(15, 8)
-logo.Size = UDim2.fromOffset(34, 36)
-logo.Font = Enum.Font.GothamBold
-logo.Text = "🍍"
-logo.TextSize = 24
-logo.Parent = header
-
-local title = Instance.new("TextLabel")
-title.BackgroundTransparency = 1
-title.Position = UDim2.fromOffset(55, 7)
-title.Size = UDim2.new(1, -115, 0, 24)
-title.Font = Enum.Font.GothamBold
-title.Text = "PHONG FRUIT"
-title.TextColor3 = Color3.fromRGB(245, 243, 255)
-title.TextSize = 16
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = header
-
-local subtitle = Instance.new("TextLabel")
-subtitle.BackgroundTransparency = 1
-subtitle.Position = UDim2.fromOffset(56, 29)
-subtitle.Size = UDim2.new(1, -120, 0, 15)
-subtitle.Font = Enum.Font.Gotham
-subtitle.Text = "COLLECTOR  •  V1.4"
-subtitle.TextColor3 = Color3.fromRGB(166, 157, 204)
-subtitle.TextSize = 9
-subtitle.TextXAlignment = Enum.TextXAlignment.Left
-subtitle.Parent = header
-
-local minimize = Instance.new("TextButton")
-minimize.Size = UDim2.fromOffset(30, 30)
-minimize.Position = UDim2.new(1, -40, 0, 12)
-minimize.BackgroundColor3 = Color3.fromRGB(54, 48, 82)
-minimize.Text = "—"
-minimize.TextColor3 = Color3.fromRGB(255, 255, 255)
-minimize.TextSize = 18
-minimize.Font = Enum.Font.GothamBold
-minimize.AutoButtonColor = true
-minimize.Parent = header
-Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 9)
-
-local function makeCard(y, height)
-    local card = Instance.new("Frame")
-    card.Position = UDim2.fromOffset(14, y)
-    card.Size = UDim2.new(1, -28, 0, height)
-    card.BackgroundColor3 = Color3.fromRGB(25, 27, 42)
-    card.BackgroundTransparency = 0.55
-    card.BorderSizePixel = 0
-    card.Parent = main
-    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
-    return card
+local function addStroke(object, color, thickness, transparency)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = color or Color3.fromRGB(80, 190, 255)
+    stroke.Thickness = thickness or 1
+    stroke.Transparency = transparency or 0.35
+    stroke.Parent = object
+    return stroke
 end
-
-local playerCard = makeCard(66, 67)
 
 local function makeText(parent, text, pos, size, font, color, textSize, xAlign)
     local label = Instance.new("TextLabel")
     label.BackgroundTransparency = 1
     label.Position = pos
     label.Size = size
-    label.Font = font
+    label.Font = font or Enum.Font.Gotham
     label.Text = text
-    label.TextColor3 = color
-    label.TextSize = textSize
+    label.TextColor3 = color or Color3.fromRGB(240, 245, 255)
+    label.TextSize = textSize or 12
     label.TextXAlignment = xAlign or Enum.TextXAlignment.Left
+    label.TextYAlignment = Enum.TextYAlignment.Center
+    label.TextTruncate = Enum.TextTruncate.AtEnd
+    label.ZIndex = 3
     label.Parent = parent
     return label
 end
 
-makeText(playerCard, "PLAYER INFORMATION", UDim2.fromOffset(12, 7),
-    UDim2.new(1, -24, 0, 14), Enum.Font.GothamBold,
-    Color3.fromRGB(157, 148, 196), 9)
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Position = UDim2.fromOffset(18, 12)
+header.Size = UDim2.new(1, -36, 0, 48)
+header.BackgroundTransparency = 1
+header.ZIndex = 2
+header.Parent = main
 
-local accountLabel = makeText(playerCard, "Account  •  " .. LocalPlayer.Name,
-    UDim2.fromOffset(12, 25), UDim2.new(1, -24, 0, 16),
-    Enum.Font.GothamSemibold, Color3.fromRGB(242, 240, 255), 12)
+local logo = makeText(header, "🍍", UDim2.fromOffset(2, 1), UDim2.fromOffset(48, 44), Enum.Font.GothamBold, Color3.fromRGB(255,255,255), 30)
+logo.TextXAlignment = Enum.TextXAlignment.Center
+local title = makeText(header, "PHONG FRUIT", UDim2.fromOffset(55, 0), UDim2.fromOffset(280, 30), Enum.Font.GothamBlack, Color3.fromRGB(248, 247, 255), 25)
+local titleGradient = Instance.new("UIGradient")
+titleGradient.Color = borderGradient.Color
+titleGradient.Parent = title
+local subtitle = makeText(header, "COLLECTOR  •  RGB GLASS  •  V1.5", UDim2.fromOffset(58, 28), UDim2.fromOffset(300, 16), Enum.Font.GothamSemibold, Color3.fromRGB(173, 190, 220), 10)
 
-local levelLabel = makeText(playerCard, "Level  •  " .. getLevel(),
-    UDim2.fromOffset(12, 44), UDim2.new(1, -24, 0, 15),
-    Enum.Font.Gotham, Color3.fromRGB(185, 180, 211), 11)
+local minimize = Instance.new("TextButton")
+minimize.Name = "Minimize"
+minimize.Size = UDim2.fromOffset(36, 34)
+minimize.Position = UDim2.new(1, -43, 0, 5)
+minimize.BackgroundColor3 = Color3.fromRGB(24, 35, 61)
+minimize.BackgroundTransparency = 0.12
+minimize.Text = "—"
+minimize.TextColor3 = Color3.fromRGB(255,255,255)
+minimize.TextSize = 20
+minimize.Font = Enum.Font.GothamBold
+minimize.AutoButtonColor = false
+minimize.ZIndex = 4
+minimize.Parent = header
+Instance.new("UICorner", minimize).CornerRadius = UDim.new(0, 10)
+addStroke(minimize, Color3.fromRGB(105, 185, 255), 1, 0.3)
 
--- Tự cập nhật khi level thay đổi
+local closeBtn = Instance.new("TextButton")
+closeBtn.Name = "Close"
+closeBtn.Size = UDim2.fromOffset(36, 34)
+closeBtn.Position = UDim2.new(1, -84, 0, 5)
+closeBtn.BackgroundColor3 = Color3.fromRGB(54, 24, 53)
+closeBtn.BackgroundTransparency = 0.12
+closeBtn.Text = "×"
+closeBtn.TextColor3 = Color3.fromRGB(255,255,255)
+closeBtn.TextSize = 23
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.AutoButtonColor = false
+closeBtn.ZIndex = 4
+closeBtn.Parent = header
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 10)
+addStroke(closeBtn, Color3.fromRGB(255, 90, 190), 1, 0.3)
+
+local function makeCard(name, x, y, w, h, accent)
+    local card = Instance.new("Frame")
+    card.Name = name
+    card.Position = UDim2.fromOffset(x, y)
+    card.Size = UDim2.fromOffset(w, h)
+    card.BackgroundColor3 = Color3.fromRGB(10, 18, 38)
+    card.BackgroundTransparency = 0.25
+    card.BorderSizePixel = 0
+    card.ZIndex = 2
+    card.Parent = main
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 15)
+    addStroke(card, accent or Color3.fromRGB(95, 170, 255), 1.15, 0.28)
+    local sheen = Instance.new("Frame")
+    sheen.Name = "GlassSheen"
+    sheen.Size = UDim2.new(1, 0, 0, 2)
+    sheen.BackgroundColor3 = accent or Color3.fromRGB(100, 190, 255)
+    sheen.BackgroundTransparency = 0.28
+    sheen.BorderSizePixel = 0
+    sheen.ZIndex = 3
+    sheen.Parent = card
+    Instance.new("UICorner", sheen).CornerRadius = UDim.new(1, 0)
+    return card
+end
+
+local playerCard = makeCard("PlayerInfo", 18, 70, 724, 66, Color3.fromRGB(150, 110, 255))
+local avatarMark = makeText(playerCard, "◉", UDim2.fromOffset(15, 8), UDim2.fromOffset(48, 48), Enum.Font.GothamBold, Color3.fromRGB(120, 220, 255), 34)
+avatarMark.TextXAlignment = Enum.TextXAlignment.Center
+makeText(playerCard, "PLAYER INFORMATION", UDim2.fromOffset(76, 8), UDim2.fromOffset(230, 15), Enum.Font.GothamBold, Color3.fromRGB(166, 182, 220), 9)
+local accountLabel = makeText(playerCard, "Account  •  " .. LocalPlayer.Name, UDim2.fromOffset(76, 25), UDim2.new(1, -95, 0, 18), Enum.Font.GothamBold, Color3.fromRGB(247, 247, 255), 14)
+local levelLabel = makeText(playerCard, "Level  •  " .. getLevel(), UDim2.fromOffset(76, 44), UDim2.new(1, -95, 0, 14), Enum.Font.GothamSemibold, Color3.fromRGB(190, 175, 255), 11)
+
+-- Keep the original live level updater.
 task.spawn(function()
     local data = LocalPlayer:WaitForChild("Data", 10)
     if not data then return end
@@ -301,27 +320,81 @@ task.spawn(function()
     end)
 end)
 
-local countCard = makeCard(142, 59)
-makeText(countCard, "TOTAL FRUITS COLLECTED", UDim2.fromOffset(12, 7),
-    UDim2.new(1, -24, 0, 14), Enum.Font.GothamBold,
-    Color3.fromRGB(157, 148, 196), 9)
+local collectCard = makeCard("AutoCollectInfo", 18, 148, 724, 70, Color3.fromRGB(255, 90, 205))
+local collectIcon = makeText(collectCard, "✦", UDim2.fromOffset(18, 8), UDim2.fromOffset(52, 52), Enum.Font.GothamBlack, Color3.fromRGB(255, 105, 220), 38)
+collectIcon.TextXAlignment = Enum.TextXAlignment.Center
+makeText(collectCard, "AUTO COLLECT", UDim2.fromOffset(84, 12), UDim2.new(1, -105, 0, 25), Enum.Font.GothamBlack, Color3.fromRGB(250, 248, 255), 19)
+makeText(collectCard, "Tự động tìm kiếm và nhặt trái ác quỷ", UDim2.fromOffset(85, 39), UDim2.new(1, -110, 0, 18), Enum.Font.Gotham, Color3.fromRGB(190, 198, 225), 11)
 
-local countLabel = makeText(countCard, tostring(fruitCount),
-    UDim2.fromOffset(12, 22), UDim2.new(1, -24, 0, 29),
-    Enum.Font.GothamBold, Color3.fromRGB(177, 146, 255), 23)
+local espCard = makeCard("FruitESPInfo", 18, 230, 350, 62, Color3.fromRGB(155, 80, 255))
+local espIcon = makeText(espCard, "◎", UDim2.fromOffset(13, 7), UDim2.fromOffset(46, 46), Enum.Font.GothamBold, Color3.fromRGB(180, 110, 255), 34)
+espIcon.TextXAlignment = Enum.TextXAlignment.Center
+makeText(espCard, "FRUIT ESP", UDim2.fromOffset(68, 10), UDim2.new(1, -80, 0, 20), Enum.Font.GothamBold, Color3.fromRGB(245, 245, 255), 14)
+makeText(espCard, "Hiển thị vị trí trái trên bản đồ", UDim2.fromOffset(68, 32), UDim2.new(1, -80, 0, 17), Enum.Font.Gotham, Color3.fromRGB(180, 190, 220), 10)
 
--- Nút reset số lượng trái
+local hopCard = makeCard("ServerHopInfo", 392, 230, 350, 62, Color3.fromRGB(40, 235, 160))
+local hopIcon = makeText(hopCard, "⟳", UDim2.fromOffset(13, 5), UDim2.fromOffset(46, 48), Enum.Font.GothamBold, Color3.fromRGB(65, 245, 175), 36)
+hopIcon.TextXAlignment = Enum.TextXAlignment.Center
+makeText(hopCard, "SERVER HOP", UDim2.fromOffset(68, 10), UDim2.new(1, -80, 0, 20), Enum.Font.GothamBold, Color3.fromRGB(245, 245, 255), 14)
+makeText(hopCard, "Tự động tìm server khi không có trái", UDim2.fromOffset(68, 32), UDim2.new(1, -80, 0, 17), Enum.Font.Gotham, Color3.fromRGB(180, 190, 220), 10)
+
+local countCard = makeCard("FruitCounter", 18, 304, 350, 66, Color3.fromRGB(255, 205, 65))
+local fruitIcon = makeText(countCard, "✿", UDim2.fromOffset(13, 7), UDim2.fromOffset(46, 50), Enum.Font.GothamBold, Color3.fromRGB(255, 195, 75), 34)
+fruitIcon.TextXAlignment = Enum.TextXAlignment.Center
+makeText(countCard, "TOTAL FRUITS COLLECTED", UDim2.fromOffset(68, 8), UDim2.fromOffset(190, 15), Enum.Font.GothamBold, Color3.fromRGB(183, 192, 220), 9)
+local countLabel = makeText(countCard, tostring(fruitCount), UDim2.fromOffset(68, 23), UDim2.fromOffset(145, 34), Enum.Font.GothamBlack, Color3.fromRGB(255, 210, 100), 26)
+local countGradient = Instance.new("UIGradient")
+countGradient.Color = borderGradient.Color
+countGradient.Parent = countLabel
+
 local resetBtn = Instance.new("TextButton")
-resetBtn.Size = UDim2.fromOffset(36, 16)
-resetBtn.Position = UDim2.new(1, -44, 0, 8)
-resetBtn.BackgroundColor3 = Color3.fromRGB(220, 76, 100)
-resetBtn.Text = "reset"
-resetBtn.TextSize = 8
+resetBtn.Name = "ResetCounter"
+resetBtn.Size = UDim2.fromOffset(78, 30)
+resetBtn.Position = UDim2.new(1, -91, 0.5, -15)
+resetBtn.BackgroundColor3 = Color3.fromRGB(28, 38, 66)
+resetBtn.BackgroundTransparency = 0.08
+resetBtn.Text = "↻  Reset"
+resetBtn.TextColor3 = Color3.fromRGB(245, 245, 255)
+resetBtn.TextSize = 11
 resetBtn.Font = Enum.Font.GothamBold
-resetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-resetBtn.BorderSizePixel = 0
+resetBtn.AutoButtonColor = false
+resetBtn.ZIndex = 4
 resetBtn.Parent = countCard
-Instance.new("UICorner", resetBtn).CornerRadius = UDim.new(0, 4)
+Instance.new("UICorner", resetBtn).CornerRadius = UDim.new(0, 9)
+addStroke(resetBtn, Color3.fromRGB(90, 190, 255), 1, 0.25)
+local webhookCard = makeCard("WebhookStatus", 392, 304, 350, 66, Color3.fromRGB(100, 115, 255))
+local webhookIcon = makeText(webhookCard, "◈", UDim2.fromOffset(13, 7), UDim2.fromOffset(46, 50), Enum.Font.GothamBold, Color3.fromRGB(160, 135, 255), 32)
+webhookIcon.TextXAlignment = Enum.TextXAlignment.Center
+makeText(webhookCard, "DISCORD WEBHOOK", UDim2.fromOffset(68, 10), UDim2.new(1, -80, 0, 18), Enum.Font.GothamBold, Color3.fromRGB(245, 245, 255), 13)
+local webhookLabel = makeText(webhookCard, "", UDim2.fromOffset(68, 32), UDim2.new(1, -80, 0, 17), Enum.Font.GothamSemibold, Color3.fromRGB(110, 235, 165), 10)
+local webhookConfigured = false
+pcall(function()
+    local env = (getgenv and getgenv()) or _G
+    webhookConfigured = type(env.PhongWebhook) == "string" and env.PhongWebhook ~= ""
+end)
+webhookLabel.Text = webhookConfigured and "● Đã cấu hình webhook" or "● Chưa cấu hình webhook"
+webhookLabel.TextColor3 = webhookConfigured and Color3.fromRGB(100, 240, 165) or Color3.fromRGB(255, 190, 100)
+
+local statusCard = makeCard("CollectorStatus", 18, 382, 724, 32, Color3.fromRGB(60, 230, 160))
+local statusDot = Instance.new("Frame")
+statusDot.Size = UDim2.fromOffset(9, 9)
+statusDot.Position = UDim2.fromOffset(14, 11)
+statusDot.BackgroundColor3 = Color3.fromRGB(76, 230, 150)
+statusDot.BorderSizePixel = 0
+statusDot.ZIndex = 4
+statusDot.Parent = statusCard
+Instance.new("UICorner", statusDot).CornerRadius = UDim.new(1, 0)
+local statusLabel = makeText(statusCard, "Starting collector...", UDim2.fromOffset(32, 3), UDim2.new(1, -48, 0, 25), Enum.Font.GothamSemibold, Color3.fromRGB(115, 240, 175), 11)
+
+local function setStatus(message, busy)
+    if not statusLabel or not statusLabel.Parent then return end
+    statusLabel.Text = message
+    statusLabel.TextColor3 = busy and Color3.fromRGB(115, 240, 175)
+        or Color3.fromRGB(255, 195, 115)
+    statusDot.BackgroundColor3 = busy and Color3.fromRGB(76, 230, 150)
+        or Color3.fromRGB(255, 175, 85)
+end
+
 resetBtn.MouseButton1Click:Connect(function()
     fruitCount = 0
     ENV.PhongFruitCollectorCount = 0
@@ -330,48 +403,24 @@ resetBtn.MouseButton1Click:Connect(function()
     setStatus("Đã reset số trái về 0", false)
 end)
 
-local statusCard = makeCard(210, 48)
-local statusDot = Instance.new("Frame")
-statusDot.Size = UDim2.fromOffset(8, 8)
-statusDot.Position = UDim2.fromOffset(13, 19)
-statusDot.BackgroundColor3 = Color3.fromRGB(76, 220, 145)
-statusDot.BorderSizePixel = 0
-statusDot.Parent = statusCard
-Instance.new("UICorner", statusDot).CornerRadius = UDim.new(1, 0)
-
-local statusLabel = makeText(statusCard, "Starting collector...",
-    UDim2.fromOffset(29, 8), UDim2.new(1, -40, 0, 30),
-    Enum.Font.GothamSemibold, Color3.fromRGB(113, 231, 171), 11)
-
-local footer = makeText(main, "Automatic mode  •  Drag header to move",
-    UDim2.new(0, 14, 1, -17), UDim2.new(1, -28, 0, 12),
-    Enum.Font.Gotham, Color3.fromRGB(119, 116, 145), 8)
-
 local mini = Instance.new("TextButton")
 mini.Name = "MiniButton"
-mini.Size = UDim2.fromOffset(52, 52)
+mini.Size = UDim2.fromOffset(54, 54)
 mini.Position = UDim2.new(0, 24, 0.55, 0)
-mini.BackgroundColor3 = Color3.fromRGB(104, 76, 220)
+mini.BackgroundColor3 = Color3.fromRGB(18, 25, 50)
 mini.Text = "🍍"
-mini.TextSize = 25
+mini.TextSize = 27
 mini.Font = Enum.Font.GothamBold
 mini.Visible = false
 mini.Parent = gui
 Instance.new("UICorner", mini).CornerRadius = UDim.new(1, 0)
-local miniStroke = Instance.new("UIStroke")
-miniStroke.Color = Color3.fromRGB(197, 177, 255)
-miniStroke.Thickness = 1.5
-miniStroke.Parent = mini
+local miniStroke = addStroke(mini, Color3.fromRGB(180, 100, 255), 2, 0.08)
+local miniGradient = Instance.new("UIGradient")
+miniGradient.Color = borderGradient.Color
+miniGradient.Parent = miniStroke
+TweenService:Create(miniGradient, TweenInfo.new(5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), {Rotation = 360}):Play()
 
-local function setStatus(message, busy)
-    if not statusLabel.Parent then return end
-    statusLabel.Text = message
-    statusLabel.TextColor3 = busy and Color3.fromRGB(113, 231, 171)
-        or Color3.fromRGB(255, 196, 110)
-    statusDot.BackgroundColor3 = busy and Color3.fromRGB(76, 220, 145)
-        or Color3.fromRGB(255, 176, 76)
-end
-
+-- Subtle RGB motion on the glass border; no per-frame loops are needed.
 local minimized = false
 minimize.MouseButton1Click:Connect(function()
     minimized = true
@@ -382,6 +431,11 @@ mini.MouseButton1Click:Connect(function()
     minimized = false
     mini.Visible = false
     main.Visible = true
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+    ENV.PhongFruitCollectorStop = true
+    gui:Destroy()
 end)
 
 -- Drag support for expanded and minimized windows.
@@ -415,6 +469,16 @@ end
 
 makeDraggable(header, main)
 makeDraggable(mini, mini)
+
+-- Open animation.
+main.Size = UDim2.fromOffset(700, 396)
+main.Position = UDim2.new(0.5, -350, 0.5, -198)
+main.BackgroundTransparency = 1
+TweenService:Create(main, TweenInfo.new(0.42, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+    Size = UDim2.fromOffset(760, 430),
+    Position = UDim2.new(0.5, -380, 0.5, -215),
+    BackgroundTransparency = 0.16,
+}):Play()
 
 -- Fruit detection -------------------------------------------------------------
 local countedInstances = setmetatable({}, {__mode = "k"})
@@ -1135,4 +1199,4 @@ task.spawn(function()
     clearAllESP()
 end)
 
-print("[Phong Fruit Collector] Loaded. ESP + Fast Mode active.")
+print("[Phong Fruit Collector] Loaded. RGB Glass Wide UI + Auto Collect + ESP + Fast Mode active.")
