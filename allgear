@@ -1,5 +1,5 @@
 print("============================================")
-print("  Blox Fruit Hopper — v1.3.5")
+print("  Blox Fruit Hopper — v1.3.6")
 print("  By: Phong")
 print("  Flow: Join → Sky wait → Scan 10s → Hop")
 print("============================================")
@@ -78,6 +78,7 @@ local WEBHOOKS = {
     fruit          = "https://discordapp.com/api/webhooks/1576496304744308896/eDdk7tubvp-AmAuwEe8UPVuQxH4Q8gWA1fA1oV6QEc-mzsamDj7ADQDoU-Y8XbknW-dm",
     old_server     = "https://discord.com/api/webhooks/1576936451445231638/ZRamcxWN9llZJImHZq_dTLBNrc9zGvor-QLlC6bKTbYv-kOv1fWXkEyQsBJc4c2IyCxY",
     leg_haki       = "https://discord.com/api/webhooks/1577197074011787285/jR6M5Ecto-NabO9kO1vCscQuXwaOElsC6-aio4-OWQ2tndjLPPf7TId7cIuHf6fmf8IH",
+    elite_hunter   = "https://discord.com/api/webhooks/1577198546141319208/876r2sfkOd4S-0BNlDuTKhnP8p3Z7AmKHisyoGiHD_vP_QFirbeHaTg4qs_Uhst8u3ar",
 }
 
 local WEBHOOK_META = {
@@ -88,6 +89,7 @@ local WEBHOOK_META = {
     fruit          = { color = 16739072, title = "🍎 Fruit Spawned Detected"  },
     old_server     = { color = 16711680, title = "⏳ Old Server Detected (4h+)"          },
     leg_haki       = { color = 10038562, title = "🥊 Legendary Haki Color Dealer Found!" },
+    elite_hunter   = { color = 15746887, title = "👹 Elite Hunter Detected!"             },
 }
 
 -- ==================== VISITED SERVER CACHE ====================
@@ -602,9 +604,43 @@ StartHover()
     5. Hop to new server (never visited before)
     6. Repeat on new server
 ]]
+-- ==================== ELITE HUNTER DETECTION ====================
+local ELITE_MOB_NAMES = { "Deandre", "Urban", "Diablo" }
+
+local function detectEliteHunter()
+    local function isMobAlive(mob)
+        local ok, result = pcall(function()
+            local hum = mob:FindFirstChildOfClass("Humanoid")
+            return hum and hum.Health > 0
+        end)
+        return ok and result
+    end
+
+    -- Layer 1: ReplicatedStorage — mob đang chuẩn bị spawn
+    for _, v in next, ReplicatedStorage:GetChildren() do
+        if v:IsA("Model") and table.find(ELITE_MOB_NAMES, v.Name) and isMobAlive(v) then
+            return v
+        end
+    end
+
+    -- Layer 2: workspace.Enemies — mob đang live trên map
+    local enemiesFolder = workspace:FindFirstChild("Enemies")
+    if enemiesFolder then
+        for _, v in next, enemiesFolder:GetChildren() do
+            if v:IsA("Model") and table.find(ELITE_MOB_NAMES, v.Name) and isMobAlive(v) then
+                return v
+            end
+        end
+    end
+
+    return nil
+end
+
 -- ==================== LEGENDARY HAKI DETECTION ====================
--- Gọi remote CommF_ hỏi server có dealer bán Legendary Haki color không
--- Trả về { spawned=true, name="Hot pink", timeLeft="120" } hoặc { spawned=false } hoặc nil
+-- Chỉ gửi webhook khi màu dealer bán là 1 trong 3 legendary
+-- Hot pink = Winter Sky | Really red = Pure Red | Oyster = Snow White
+local LEGENDARY_HAKI_NAMES = { "Hot pink", "Really red", "Oyster" }
+
 local _CommF = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("CommF_")
 
 local function checkLegendaryHaki()
@@ -618,9 +654,24 @@ local function checkLegendaryHaki()
     local str    = tostring(response)
     local name   = str:gsub("%d+", ""):gsub("^[%p%s]+", ""):gsub("[%p%s]+$", "")
     local number = str:match("%d+")
+    local finalName = name ~= "" and name or str
+
+    -- Chỉ legendary mới gửi webhook, màu khác bỏ qua
+    local isLegendary = false
+    for _, legName in ipairs(LEGENDARY_HAKI_NAMES) do
+        if finalName:lower():find(legName:lower(), 1, true) then
+            isLegendary = true
+            break
+        end
+    end
+
+    if not isLegendary then
+        return { spawned = false }
+    end
+
     return {
         spawned  = true,
-        name     = name ~= "" and name or str,
+        name     = finalName,
         timeLeft = number,
     }
 end
@@ -659,8 +710,9 @@ local function runScanAndHop()
             night     = false,
             mirage    = false,
             fruit     = false,
-            oldServer = false,
-            legHaki   = false,
+            oldServer   = false,
+            legHaki     = false,
+            eliteHunter = false,
         }
 
         -- Check server age via workspace.DistributedGameTime (seconds since server start)
@@ -793,6 +845,30 @@ local function runScanAndHop()
                         { name = "🆔 Job ID",     value = info.jobId,                                   inline = false },
                         { name = "👥 Players",    value = info.playerCount .. "/" .. info.maxPlayers,   inline = true  },
                         { name = "🕐 Clock Time", value = info.clockTime,                               inline = true  },
+                    })
+                end
+            end
+
+            -- --------------------------------------------------------
+            --  ELITE HUNTER — fires once if elite mob found this server
+            -- --------------------------------------------------------
+            if not fired.eliteHunter then
+                local ok, elite = pcall(detectEliteHunter)
+                if ok and elite then
+                    fired.eliteHunter = true
+                    local pos = elite.PrimaryPart
+                        and string.format("X:%.0f Y:%.0f Z:%.0f",
+                            elite.PrimaryPart.Position.X,
+                            elite.PrimaryPart.Position.Y,
+                            elite.PrimaryPart.Position.Z)
+                        or "Unknown"
+                    print("[!] ELITE HUNTER DETECTED — " .. elite.Name .. " @ " .. pos)
+                    sendWebhook("elite_hunter", {
+                        { name = "👹 Elite Name",  value = elite.Name,                                   inline = true  },
+                        { name = "📍 Position",    value = pos,                                          inline = true  },
+                        { name = "🆔 Job ID",      value = info.jobId,                                   inline = false },
+                        { name = "👥 Players",     value = info.playerCount .. "/" .. info.maxPlayers,   inline = true  },
+                        { name = "🕐 Clock Time",  value = info.clockTime,                               inline = true  },
                     })
                 end
             end
