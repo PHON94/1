@@ -1155,7 +1155,8 @@ local function moveToFruit(handle)
 end
 
 -- Server hop: chỉ đi qua __ServerBrowser của game.
--- Không gọi TeleportService từ client (nguyên nhân lỗi "địa điểm bị hạn chế").
+print("[HOP v6] đang chạy bản mới")
+-- Không tự gọi TeleportToPlaceInstance từ client, chỉ dùng remote của game.
 local TeleportService = game:GetService("TeleportService")
 local hopping = false
 local VISITED_MAX = 60
@@ -1205,6 +1206,7 @@ markVisited(game.JobId)
 TeleportService.TeleportInitFailed:Connect(function(player, result, message)
     if player ~= LocalPlayer then return end
     teleportFailed = tostring(result.Name) .. ": " .. tostring(message)
+    warn("[HOP v6] TeleportInitFailed | " .. teleportFailed)
     pcall(function() game:GetService("GuiService"):ClearError() end)
 end)
 
@@ -1271,6 +1273,8 @@ local function collectServers(browser, quiet)
                 and jobId ~= game.JobId
                 and not visitedSet[jobId] and not seen[jobId] then
                 local count = tonumber(info.Count)
+                local placeId = tonumber(info.PlaceId or info.placeId or info.PlaceID or info.place_id)
+                if placeId and placeId ~= game.PlaceId then count = nil end
                 -- __ServerBrowser thường không trả PlaceId, nên không bắt buộc field này
                 if count and count < MAX_SERVER_PLAYERS then
                     seen[jobId] = true
@@ -1403,6 +1407,7 @@ local function hopServer()
             local jobId = table.remove(candidates, hopRandom:NextInteger(1, #candidates))
             markVisited(jobId)
             teleportFailed = nil
+            print("[HOP v6] teleport qua __ServerBrowser | place=" .. game.PlaceId .. " | job=" .. jobId)
             setStatus("🌐 Đang chuyển server... (lần " .. attempt .. ")", true)
 
             task.spawn(function()
