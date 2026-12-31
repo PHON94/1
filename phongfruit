@@ -1163,6 +1163,7 @@ local VISITED_FILE = CONFIG_FOLDER .. "/visited_servers.json"
 local MAX_HOP_PAGES = 100
 local PAGE_BATCH = 5
 local PAGE_TIMEOUT = 5
+local LIST_TIMEOUT = 2
 local MAX_SERVER_PLAYERS = 12
 local HOP_TIMEOUT = 8
 local CACHE_TTL = 90          -- giây, danh sách cũ hơn thì bỏ
@@ -1279,7 +1280,20 @@ local function collectServers(browser, quiet)
         end
     end
 
-    -- Tải song song từng đợt, có server dùng được là dừng ngay
+    -- Đường nhanh (kiểu Teddy Hub): 1 request lấy cả danh sách
+    local listDone = false
+    task.spawn(function()
+        local ok, servers = pcall(browser.InvokeServer, browser, "list")
+        if ok and type(servers) == "table" then pcall(addPage, servers) end
+        listDone = true
+    end)
+    local listDeadline = os.clock() + LIST_TIMEOUT
+    while not listDone and os.clock() < listDeadline do
+        task.wait()
+    end
+    if #candidates > 0 then return candidates end
+
+    -- Dự phòng: tải song song từng đợt trang, có server dùng được là dừng ngay
     for first = 1, MAX_HOP_PAGES, PAGE_BATCH do
         if ENV.PhongFruitCollectorStop then break end
         local last = math.min(first + PAGE_BATCH - 1, MAX_HOP_PAGES)
@@ -1392,8 +1406,12 @@ local function hopServer()
             setStatus("🌐 Đang chuyển server... (lần " .. attempt .. ")", true)
 
             task.spawn(function()
-                local ok, err = pcall(browser.InvokeServer, browser, "teleport", jobId)
-                if not ok then teleportFailed = tostring(err) end
+                local ok, result = pcall(browser.InvokeServer, browser, "teleport", jobId)
+                if not ok then
+                    teleportFailed = tostring(result)
+                elseif result == false then
+                    teleportFailed = "server từ chối" -- đổi server ngay, khỏi chờ timeout
+                end
             end)
 
             local deadline = os.clock() + HOP_TIMEOUT
