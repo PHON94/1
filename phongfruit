@@ -286,7 +286,7 @@ local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
 local CONFIG_FOLDER = "PhongFruitCollector"
 local COUNTER_FILE = CONFIG_FOLDER .. "/fruit_count.json"
-local HOP_DELAY = 0.5
+local HOP_DELAY = 0
 local MOVE_SPEED = 190 -- studs per second
 local SCAN_DELAY = 0.5
 local FRUIT_NAME_KEY = "Fruit"
@@ -1161,9 +1161,13 @@ local hopping = false
 local VISITED_MAX = 60
 local VISITED_FILE = CONFIG_FOLDER .. "/visited_servers.json"
 local MAX_HOP_PAGES = 100
-local MIN_CANDIDATES = 10
+local PAGE_BATCH = 5
+local PAGE_TIMEOUT = 5
 local MAX_SERVER_PLAYERS = 12
-local HOP_TIMEOUT = 12
+local HOP_TIMEOUT = 8
+local CACHE_TTL = 90          -- giây, danh sách cũ hơn thì bỏ
+local PREFETCH_INTERVAL = 20  -- giây giữa 2 lần tải sẵn
+local CACHE_FILE = CONFIG_FOLDER .. "/server_cache.json"
 local hopRandom = Random.new()
 local teleportFailed = nil
 
@@ -1257,29 +1261,102 @@ local function getServerBrowser()
     return nil
 end
 
-local function collectServers(browser)
+local function collectServers(browser, quiet)
     local candidates, seen = {}, {}
-    for page = 1, MAX_HOP_PAGES do
-        if ENV.PhongFruitCollectorStop then break end
-        local ok, servers = pcall(browser.InvokeServer, browser, page)
-        if ok and type(servers) == "table" then
-            for jobId, info in pairs(servers) do
-                if type(jobId) == "string" and type(info) == "table"
-                    and jobId ~= game.JobId
-                    and not visitedSet[jobId] and not seen[jobId] then
-                    local count = tonumber(info.Count)
-                    -- __ServerBrowser thường không trả PlaceId, nên không bắt buộc field này
-                    if count and count < MAX_SERVER_PLAYERS then
-                        seen[jobId] = true
-                        table.insert(candidates, jobId)
-                    end
+
+    local function addPage(servers)
+        for jobId, info in pairs(servers) do
+            if type(jobId) == "string" and type(info) == "table"
+                and jobId ~= game.JobId
+                and not visitedSet[jobId] and not seen[jobId] then
+                local count = tonumber(info.Count)
+                -- __ServerBrowser thường không trả PlaceId, nên không bắt buộc field này
+                if count and count < MAX_SERVER_PLAYERS then
+                    seen[jobId] = true
+                    table.insert(candidates, jobId)
                 end
             end
         end
-        if #candidates >= MIN_CANDIDATES then break end
+    end
+
+    -- Tải song song từng đợt, có server dùng được là dừng ngay
+    for first = 1, MAX_HOP_PAGES, PAGE_BATCH do
+        if ENV.PhongFruitCollectorStop then break end
+        local last = math.min(first + PAGE_BATCH - 1, MAX_HOP_PAGES)
+        local pending = last - first + 1
+        if not quiet then
+            setStatus("🌐 Đang tìm server... trang " .. first .. "-" .. last, true)
+        end
+
+        for page = first, last do
+            task.spawn(function()
+                local ok, servers = pcall(browser.InvokeServer, browser, page)
+                if ok and type(servers) == "table" then addPage(servers) end
+                pending = pending - 1
+            end)
+        end
+
+        local deadline = os.clock() + PAGE_TIMEOUT
+        while pending > 0 and #candidates == 0 and os.clock() < deadline do
+            task.wait()
+        end
+        if #candidates > 0 then break end
     end
     return candidates
 end
+
+-- ── Cache server: tải sẵn lúc đang farm, giữ qua mỗi lần hop ──────────────
+local serverCache = { time = 0, list = {} }
+
+if type(isfile) == "function" and type(readfile) == "function" and isfile(CACHE_FILE) then
+    local saved = safeCall(function()
+        return HttpService:JSONDecode(readfile(CACHE_FILE))
+    end)
+    if type(saved) == "table" and type(saved.list) == "table"
+        and saved.place == game.PlaceId then -- không dùng lại list của Sea khác
+        serverCache.time = tonumber(saved.time) or 0
+        serverCache.list = saved.list
+    end
+end
+
+local function saveCache()
+    if type(writefile) == "function" then
+        safeCall(writefile, CACHE_FILE, HttpService:JSONEncode({
+            place = game.PlaceId, time = serverCache.time, list = serverCache.list,
+        }))
+    end
+end
+
+local function cachedCandidates()
+    local usable = {}
+    if os.time() - serverCache.time <= CACHE_TTL then
+        for _, jobId in ipairs(serverCache.list) do
+            if jobId ~= game.JobId and not visitedSet[jobId] then
+                table.insert(usable, jobId)
+            end
+        end
+    end
+    return usable
+end
+
+local function refreshCache(browser, quiet)
+    local list = collectServers(browser, quiet)
+    if #list > 0 then
+        serverCache.time, serverCache.list = os.time(), list
+        saveCache()
+    end
+    return list
+end
+
+task.spawn(function()
+    while not ENV.PhongFruitCollectorStop do
+        local browser = getServerBrowser()
+        if browser and not hopping then
+            safeCall(refreshCache, browser, true)
+        end
+        task.wait(PREFETCH_INTERVAL)
+    end
+end)
 
 local function hopServer()
     if hopping or ENV.PhongFruitCollectorStop then return false end
@@ -1292,8 +1369,10 @@ local function hopServer()
             return
         end
 
-        setStatus("🌐 Đang tìm server mới...", true)
-        local candidates = collectServers(browser)
+        local candidates = cachedCandidates() -- có sẵn thì đi ngay
+        if #candidates == 0 then
+            candidates = refreshCache(browser, false)
+        end
         if #candidates == 0 then
             -- Hết server mới: xóa lịch sử để vòng sau tìm lại
             table.clear(visitedQueue)
@@ -1322,8 +1401,9 @@ local function hopServer()
             until teleportFailed or os.clock() >= deadline or ENV.PhongFruitCollectorStop
 
             setStatus("Hop lỗi • " .. tostring(teleportFailed or "quá thời gian chờ"), false)
-            task.wait(2)
+            task.wait(0.2)
         end
+        serverCache.time = 0 -- thử hết mà chưa đi được: lần sau tải list mới
     end)
 
     hopping = false
