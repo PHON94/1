@@ -1242,7 +1242,7 @@ local function SetupAutoLoad(enabled)
         local env = (getgenv and getgenv()) or _G
         env.PhongFruitAutoLoadedAfterHop = true
         loadstring(game:HttpGet(
-            "https://cathub.fr/load/6aacbb59fc0d691bf0ed6f8c4046fc0c"
+            "https://raw.githubusercontent.com/PHON94/1/refs/heads/main/phongfruit"
         ))()
     ]]
 
