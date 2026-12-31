@@ -9,12 +9,215 @@
 
 
 
--- ── Chờ DataLoaded (giống QuantumOnyx) ──────────────────────────────────────
+-- ── Khởi tạo dịch vụ và Remote Control sớm ───────────────────────────────────
+-- Heartbeat chạy trước các bước chờ DataLoaded / chọn team / Main GUI.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local ENV = (getgenv and getgenv()) or _G
+
+if ENV.PhongFruitCollectorRunning then
+    pcall(function()
+        ENV.PhongFruitCollectorStop = true
+    end)
+    task.wait(0.25)
+end
+ENV.PhongFruitCollectorRunning = true
+ENV.PhongFruitCollectorStop = false
+
+-- ── Cloudflare Account Session Remote Control ────────────────────────────────
+local REMOTE_API_URL = "https://phongapi.dauphang.workers.dev"
+local REMOTE_SESSION_KEY = "phogdzai" -- Phải khớp secret SESSION_KEY trong Worker
+local REMOTE_HEARTBEAT_INTERVAL = 5
+local REMOTE_POLL_INTERVAL = 5
+local REMOTE_CLIENT_ID = "account_" .. tostring(LocalPlayer.UserId)
+local REMOTE_LAUNCH_ID = HttpService:GenerateGUID(false)
+local REMOTE_LAUNCH_TYPE = ENV.PhongFruitAutoLoadedAfterHop == true and "hop" or "execute"
+ENV.PhongFruitAutoLoadedAfterHop = nil
+
+-- Token riêng cho mỗi lần chạy, tránh nhiều heartbeat loop do Execute lại.
+local REMOTE_RUN_TOKEN = HttpService:GenerateGUID(false)
+ENV.PhongFruitRemoteRunToken = REMOTE_RUN_TOKEN
+local function remoteLoopIsActive()
+    return ENV.PhongFruitRemoteRunToken == REMOTE_RUN_TOKEN
+        and ENV.PhongFruitCollectorRunning
+        and not ENV.PhongFruitCollectorStop
+end
+
+local _lastRemoteWarning = ""
+local _lastRemoteWarningAt = 0
+local _remoteSuccessLogged = false
+local function remoteWarn(message)
+    local now = os.clock()
+    if message ~= _lastRemoteWarning or now - _lastRemoteWarningAt >= 15 then
+        warn("[Phong Remote] " .. tostring(message))
+        _lastRemoteWarning = message
+        _lastRemoteWarningAt = now
+    end
+end
+
+local function remoteRequest(options)
+    local httpRequest
+    if type(syn) == "table" and type(syn.request) == "function" then
+        httpRequest = syn.request
+    elseif type(request) == "function" then
+        httpRequest = request
+    elseif type(http_request) == "function" then
+        httpRequest = http_request
+    elseif type(http) == "table" and type(http.request) == "function" then
+        httpRequest = http.request
+    end
+    if type(httpRequest) ~= "function" then
+        return nil, "Executor không có request / syn.request / http_request"
+    end
+    local ok, result = pcall(httpRequest, options)
+    if not ok then return nil, tostring(result) end
+    if type(result) ~= "table" then
+        return nil, "HTTP request trả về response không hợp lệ: " .. type(result)
+    end
+    return result, nil
+end
+
+local function getRemoteLevel()
+    local data = LocalPlayer:FindFirstChild("Data")
+    if data then
+        local level = data:FindFirstChild("Level")
+        if level and level.Value ~= nil then return tostring(level.Value) end
+    end
+    local leaderstats = LocalPlayer:FindFirstChild("leaderstats")
+    if leaderstats then
+        local level = leaderstats:FindFirstChild("Level") or leaderstats:FindFirstChild("level")
+        if level and level.Value ~= nil then return tostring(level.Value) end
+    end
+    return "N/A"
+end
+
+local function responseStatus(response)
+    return tonumber(response.StatusCode or response.Status or response.status_code or response.status)
+end
+local function responseBody(response)
+    local body = response.Body
+    if body == nil then body = response.body end
+    return type(body) == "string" and body or ""
+end
+
+local function sendRemoteHeartbeat()
+    local metadata = {
+        sessionId = REMOTE_CLIENT_ID,
+        launchId = REMOTE_LAUNCH_ID,
+        userId = tostring(LocalPlayer.UserId),
+        username = tostring(LocalPlayer.Name),
+        displayName = tostring(LocalPlayer.DisplayName),
+        level = getRemoteLevel(),
+        placeId = tostring(game.PlaceId),
+        jobId = tostring(game.JobId),
+        launchType = REMOTE_LAUNCH_TYPE,
+    }
+    local encodedOk, encoded = pcall(function()
+        return HttpService:JSONEncode(metadata)
+    end)
+    if not encodedOk then
+        remoteWarn("Không tạo được JSON heartbeat: " .. tostring(encoded))
+        return false
+    end
+
+    local response, requestError = remoteRequest({
+        Url = REMOTE_API_URL .. "/api/client/heartbeat",
+        Method = "POST",
+        Headers = {
+            ["X-Session-Key"] = REMOTE_SESSION_KEY,
+            ["Content-Type"] = "application/json",
+            ["Accept"] = "application/json",
+        },
+        Body = encoded,
+    })
+    if not response then
+        remoteWarn("Heartbeat không gửi được: " .. tostring(requestError))
+        return false
+    end
+
+    local status = responseStatus(response)
+    local body = responseBody(response)
+    local decodedOk, decoded = pcall(function()
+        return HttpService:JSONDecode(body)
+    end)
+    local accepted = (status and status >= 200 and status < 300)
+        or (decodedOk and type(decoded) == "table" and decoded.ok == true)
+    if accepted then
+        if not _remoteSuccessLogged then
+            print("[Phong Remote] Heartbeat OK | " .. REMOTE_CLIENT_ID
+                .. " | " .. tostring(decoded and decoded.launchType or REMOTE_LAUNCH_TYPE))
+            _remoteSuccessLogged = true
+        end
+        return true
+    end
+
+    local detail = decodedOk and type(decoded) == "table"
+        and (decoded.error or decoded.detail) or body
+    remoteWarn("Heartbeat bị Worker từ chối (HTTP " .. tostring(status or "unknown")
+        .. "): " .. tostring(detail ~= "" and detail or "không có response body"))
+    return false
+end
+
+local function pollRemoteCommand()
+    local response, requestError = remoteRequest({
+        Url = REMOTE_API_URL .. "/api/client/poll?sessionId=" .. REMOTE_CLIENT_ID,
+        Method = "GET",
+        Headers = {
+            ["X-Session-Key"] = REMOTE_SESSION_KEY,
+            ["Accept"] = "application/json",
+        },
+    })
+    if not response then
+        remoteWarn("Poll lệnh thất bại: " .. tostring(requestError))
+        return false
+    end
+
+    local status = responseStatus(response)
+    local body = responseBody(response)
+    if status and status ~= 200 then
+        remoteWarn("Poll lệnh nhận HTTP " .. tostring(status) .. ": " .. body)
+        return false
+    end
+    if body ~= "" then
+        local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+        if ok and type(data) == "table" then
+            local command = tostring(data.command or ""):upper()
+            if command == "STOP" or command == "KICK" then
+                ENV.PhongFruitCollectorStop = true
+                if command == "KICK" then
+                    task.defer(function()
+                        pcall(function()
+                            LocalPlayer:Kick("Remote command received from Phong dashboard")
+                        end)
+                    end)
+                end
+                return true
+            end
+        end
+    end
+    return false
+end
+
+task.spawn(function()
+    while remoteLoopIsActive() do
+        sendRemoteHeartbeat()
+        task.wait(REMOTE_HEARTBEAT_INTERVAL)
+    end
+end)
+task.spawn(function()
+    while remoteLoopIsActive() do
+        if pollRemoteCommand() then break end
+        task.wait(REMOTE_POLL_INTERVAL)
+    end
+end)
+
+-- Chờ DataLoaded sau khi heartbeat đã bắt đầu.
 while true do
     task.wait()
-    if game:IsLoaded() and game.Players.LocalPlayer:FindFirstChild("DataLoaded") then
-        break
-    end
+    if game:IsLoaded() and LocalPlayer:FindFirstChild("DataLoaded") then break end
 end
 
 -- ── Team selection dùng firesignal (QuantumOnyx style) ───────────────────────
@@ -49,141 +252,7 @@ end
 repeat task.wait() until _lp.PlayerGui:FindFirstChild("Main")
 
     
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local HttpService = game:GetService("HttpService")
-local UserInputService = game:GetService("UserInputService")
-local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
-
-local ENV = (getgenv and getgenv()) or _G
-if ENV.PhongFruitCollectorRunning then
-    pcall(function()
-        ENV.PhongFruitCollectorStop = true
-    end)
-    task.wait(0.25)
-end
-
-ENV.PhongFruitCollectorRunning = true
-ENV.PhongFruitCollectorStop = false
-
--- ── Cloudflare Account Session Remote Control ────────────────────────────────
--- Một UserId luôn dùng một sessionId cố định; Hop Server chỉ cập nhật JobId.
-local REMOTE_API_URL = "https://phongapi.dauphang.workers.dev"
-local REMOTE_SESSION_KEY = "phogdzai" -- Phải khớp SESSION_KEY trong Cloudflare Worker
-local REMOTE_HEARTBEAT_INTERVAL = 5
-local REMOTE_POLL_INTERVAL = 5
-local REMOTE_CLIENT_ID = "account_" .. tostring(LocalPlayer.UserId)
--- Mỗi lần script khởi chạy có launchId riêng; heartbeat lặp lại không tăng Execute count.
-local REMOTE_LAUNCH_ID = HttpService:GenerateGUID(false)
--- Auto-load sau Hop giữ nguyên account session và không tính là Execute thủ công.
-local REMOTE_LAUNCH_TYPE = ENV.PhongFruitAutoLoadedAfterHop == true and "hop" or "execute"
-ENV.PhongFruitAutoLoadedAfterHop = nil
-
-local function remoteRequest(options)
-    local httpRequest = (syn and syn.request) or request or http_request
-        or (http and http.request)
-    if type(httpRequest) ~= "function" then
-        return nil, "Executor HTTP request function unavailable"
-    end
-    local ok, result = pcall(httpRequest, options)
-    if not ok then return nil, tostring(result) end
-    return result, nil
-end
-
-local function getRemoteLevel()
-    local data = LocalPlayer:FindFirstChild("Data")
-    if data then
-        local level = data:FindFirstChild("Level")
-        if level and level.Value ~= nil then
-            return tostring(level.Value)
-        end
-    end
-    local leaderstats = LocalPlayer:FindFirstChild("leaderstats")
-    if leaderstats then
-        local level = leaderstats:FindFirstChild("Level") or leaderstats:FindFirstChild("level")
-        if level and level.Value ~= nil then
-            return tostring(level.Value)
-        end
-    end
-    return "N/A"
-end
-
-local function sendRemoteHeartbeat()
-    local metadata = {
-        sessionId = REMOTE_CLIENT_ID,
-        launchId = REMOTE_LAUNCH_ID,
-        userId = tostring(LocalPlayer.UserId),
-        username = tostring(LocalPlayer.Name),
-        displayName = tostring(LocalPlayer.DisplayName),
-        level = getRemoteLevel(),
-        placeId = tostring(game.PlaceId),
-        jobId = tostring(game.JobId),
-        launchType = REMOTE_LAUNCH_TYPE,
-    }
-
-    return remoteRequest({
-        Url = REMOTE_API_URL .. "/api/client/heartbeat",
-        Method = "POST",
-        Headers = {
-            ["X-Session-Key"] = REMOTE_SESSION_KEY,
-            ["Content-Type"] = "application/json",
-            ["Accept"] = "application/json",
-        },
-        Body = HttpService:JSONEncode(metadata),
-    })
-end
-
-local function pollRemoteCommand()
-    local result = remoteRequest({
-        Url = REMOTE_API_URL .. "/api/client/poll?sessionId=" .. REMOTE_CLIENT_ID,
-        Method = "GET",
-        Headers = {
-            ["X-Session-Key"] = REMOTE_SESSION_KEY,
-            ["Accept"] = "application/json",
-        },
-    })
-
-    if result and result.StatusCode == 200 and type(result.Body) == "string" then
-        local ok, data = pcall(function()
-            return HttpService:JSONDecode(result.Body)
-        end)
-        if ok and type(data) == "table" then
-            local command = tostring(data.command or ""):upper()
-            if command == "STOP" or command == "KICK" then
-                ENV.PhongFruitCollectorStop = true
-                if command == "KICK" then
-                    task.defer(function()
-                        pcall(function()
-                            LocalPlayer:Kick("Remote command received from Phong dashboard")
-                        end)
-                    end)
-                end
-                return true
-            end
-        end
-    end
-    return false
-end
-
--- Heartbeat and command polling run independently. Both use the stable account
--- session, send immediately, then repeat every five seconds.
-task.spawn(function()
-    while ENV.PhongFruitCollectorRunning and not ENV.PhongFruitCollectorStop do
-        sendRemoteHeartbeat()
-        task.wait(REMOTE_HEARTBEAT_INTERVAL)
-    end
-end)
-
-task.spawn(function()
-    while ENV.PhongFruitCollectorRunning and not ENV.PhongFruitCollectorStop do
-        if pollRemoteCommand() then
-            break
-        end
-        task.wait(REMOTE_POLL_INTERVAL)
-    end
-end)
 
 local CONFIG_FOLDER = "PhongFruitCollector"
 local COUNTER_FILE = CONFIG_FOLDER .. "/fruit_count.json"
@@ -1135,7 +1204,7 @@ local function SetupAutoLoad(enabled)
         local env = (getgenv and getgenv()) or _G
         env.PhongFruitAutoLoadedAfterHop = true
         loadstring(game:HttpGet(
-            "https://raw.githubusercontent.com/PHON94/1/refs/heads/main/phongfruit"
+            "https://cathub.fr/load/6aacbb59fc0d691bf0ed6f8c4046fc0c"
         ))()
     ]]
 
@@ -1157,8 +1226,34 @@ local function getServerBrowser()
     return nil
 end
 
+-- Pin every hop to the PlaceId where this script started.
+-- A candidate from __ServerBrowser is accepted only when it explicitly
+-- reports the same PlaceId. If it omits PlaceId, the public API fallback
+-- is used instead because that request is scoped to TARGET_PLACE_ID.
+local TARGET_PLACE_ID = tonumber(game.PlaceId) or 0
+
+local function readServerPlaceId(serverInfo)
+    if type(serverInfo) ~= "table" then
+        return nil
+    end
+
+    return tonumber(
+        serverInfo.PlaceId
+        or serverInfo.placeId
+        or serverInfo.PlaceID
+        or serverInfo.place_id
+    )
+end
+
+local function isTargetPlaceStillCurrent()
+    return TARGET_PLACE_ID > 0 and tonumber(game.PlaceId) == TARGET_PLACE_ID
+end
+
 local function findRandomInGameServer(browser)
     local currentJobId = tostring(game.JobId or "")
+    if not isTargetPlaceStillCurrent() then
+        return nil, "Current PlaceId changed; hop cancelled"
+    end
 
     for page = 1, MAX_HOP_PAGES do
         if ENV.PhongFruitCollectorStop then
@@ -1181,10 +1276,12 @@ local function findRandomInGameServer(browser)
                     return nil, "Stopped"
                 end
 
+                local serverPlaceId = readServerPlaceId(serverInfo)
                 if isValidJobId(jobId)
                     and jobId ~= currentJobId
                     and not _visitedSet[jobId]
-                    and type(serverInfo) == "table" then
+                    and type(serverInfo) == "table"
+                    and serverPlaceId == TARGET_PLACE_ID then
 
                     local playerCount = tonumber(serverInfo.Count or serverInfo.Players)
                     if playerCount and playerCount >= 0
@@ -1212,7 +1309,13 @@ local TeleportService = game:GetService("TeleportService")
 local MAX_API_HOP_PAGES = 3
 
 local function requestPublicServerPage(cursor)
-    local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId)
+    if not isTargetPlaceStillCurrent() then
+        return nil, "Current PlaceId changed; public server lookup cancelled"
+    end
+
+    -- Roblox's endpoint is scoped to this exact PlaceId; it will not list
+    -- public servers from another place.
+    local url = "https://games.roblox.com/v1/games/" .. tostring(TARGET_PLACE_ID)
         .. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true"
     if cursor and cursor ~= "" then
         url = url .. "&cursor=" .. HttpService:UrlEncode(cursor)
@@ -1259,8 +1362,13 @@ local function findRandomPublicServer()
             local jobId = server and server.id
             local playing = tonumber(server and server.playing)
             local capacity = tonumber(server and server.maxPlayers) or math.huge
+            local listedPlaceId = server and readServerPlaceId(server)
+            -- The API URL scopes the result to TARGET_PLACE_ID. If Roblox
+            -- supplies a PlaceId field, also require an exact match.
+            local placeMatches = listedPlaceId == nil or listedPlaceId == TARGET_PLACE_ID
 
-            if isValidJobId(jobId)
+            if placeMatches
+                and isValidJobId(jobId)
                 and jobId ~= tostring(game.JobId or "")
                 and not _visitedSet[jobId]
                 and playing ~= nil
@@ -1294,6 +1402,9 @@ local function tryPublicApiFallback()
     if ENV.PhongFruitCollectorStop then
         return false, "Stopped"
     end
+    if not isTargetPlaceStillCurrent() then
+        return false, "PlaceId mismatch; refusing to teleport"
+    end
 
     setStatus(
         "🌐 Dự phòng: chuyển server... (" .. tostring(candidateCount) .. " lựa chọn)",
@@ -1306,7 +1417,7 @@ local function tryPublicApiFallback()
     end
 
     local teleportOk, teleportError = pcall(function()
-        TeleportService:TeleportToPlaceInstance(game.PlaceId, targetJobId, LocalPlayer)
+        TeleportService:TeleportToPlaceInstance(TARGET_PLACE_ID, targetJobId, LocalPlayer)
     end)
 
     if not teleportOk then
@@ -1347,6 +1458,11 @@ local function hopServer()
                 -- Queue the reload before requesting the in-game teleport.
                 if AutoLoadEnabled then
                     SetupAutoLoad(true)
+                end
+
+                if not isTargetPlaceStillCurrent() then
+                    failureReason = "PlaceId mismatch; refusing to teleport"
+                    return
                 end
 
                 local teleportOk, teleportResult = pcall(function()
