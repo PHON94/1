@@ -68,11 +68,128 @@ end
 ENV.PhongFruitCollectorRunning = true
 ENV.PhongFruitCollectorStop = false
 
+-- ── Cloudflare Account Session Remote Control ────────────────────────────────
+-- Một UserId luôn dùng một sessionId cố định; Hop Server chỉ cập nhật JobId.
+local REMOTE_API_URL = "https://phongapi.dauphang.workers.dev"
+local REMOTE_SESSION_KEY = "phogdzai" -- Phải khớp SESSION_KEY trong Cloudflare Worker
+local REMOTE_HEARTBEAT_INTERVAL = 5
+local REMOTE_POLL_INTERVAL = 5
+local REMOTE_CLIENT_ID = "account_" .. tostring(LocalPlayer.UserId)
+-- Mỗi lần script khởi chạy có launchId riêng; heartbeat lặp lại không tăng Execute count.
+local REMOTE_LAUNCH_ID = HttpService:GenerateGUID(false)
+-- Auto-load sau Hop giữ nguyên account session và không tính là Execute thủ công.
+local REMOTE_LAUNCH_TYPE = ENV.PhongFruitAutoLoadedAfterHop == true and "hop" or "execute"
+ENV.PhongFruitAutoLoadedAfterHop = nil
+
+local function remoteRequest(options)
+    local httpRequest = (syn and syn.request) or request or http_request
+        or (http and http.request)
+    if type(httpRequest) ~= "function" then
+        return nil, "Executor HTTP request function unavailable"
+    end
+    local ok, result = pcall(httpRequest, options)
+    if not ok then return nil, tostring(result) end
+    return result, nil
+end
+
+local function getRemoteLevel()
+    local data = LocalPlayer:FindFirstChild("Data")
+    if data then
+        local level = data:FindFirstChild("Level")
+        if level and level.Value ~= nil then
+            return tostring(level.Value)
+        end
+    end
+    local leaderstats = LocalPlayer:FindFirstChild("leaderstats")
+    if leaderstats then
+        local level = leaderstats:FindFirstChild("Level") or leaderstats:FindFirstChild("level")
+        if level and level.Value ~= nil then
+            return tostring(level.Value)
+        end
+    end
+    return "N/A"
+end
+
+local function sendRemoteHeartbeat()
+    local metadata = {
+        sessionId = REMOTE_CLIENT_ID,
+        launchId = REMOTE_LAUNCH_ID,
+        userId = tostring(LocalPlayer.UserId),
+        username = tostring(LocalPlayer.Name),
+        displayName = tostring(LocalPlayer.DisplayName),
+        level = getRemoteLevel(),
+        placeId = tostring(game.PlaceId),
+        jobId = tostring(game.JobId),
+        launchType = REMOTE_LAUNCH_TYPE,
+    }
+
+    return remoteRequest({
+        Url = REMOTE_API_URL .. "/api/client/heartbeat",
+        Method = "POST",
+        Headers = {
+            ["X-Session-Key"] = REMOTE_SESSION_KEY,
+            ["Content-Type"] = "application/json",
+            ["Accept"] = "application/json",
+        },
+        Body = HttpService:JSONEncode(metadata),
+    })
+end
+
+local function pollRemoteCommand()
+    local result = remoteRequest({
+        Url = REMOTE_API_URL .. "/api/client/poll?sessionId=" .. REMOTE_CLIENT_ID,
+        Method = "GET",
+        Headers = {
+            ["X-Session-Key"] = REMOTE_SESSION_KEY,
+            ["Accept"] = "application/json",
+        },
+    })
+
+    if result and result.StatusCode == 200 and type(result.Body) == "string" then
+        local ok, data = pcall(function()
+            return HttpService:JSONDecode(result.Body)
+        end)
+        if ok and type(data) == "table" then
+            local command = tostring(data.command or ""):upper()
+            if command == "STOP" or command == "KICK" then
+                ENV.PhongFruitCollectorStop = true
+                if command == "KICK" then
+                    task.defer(function()
+                        pcall(function()
+                            LocalPlayer:Kick("Remote command received from Phong dashboard")
+                        end)
+                    end)
+                end
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Heartbeat and command polling run independently. Both use the stable account
+-- session, send immediately, then repeat every five seconds.
+task.spawn(function()
+    while ENV.PhongFruitCollectorRunning and not ENV.PhongFruitCollectorStop do
+        sendRemoteHeartbeat()
+        task.wait(REMOTE_HEARTBEAT_INTERVAL)
+    end
+end)
+
+task.spawn(function()
+    while ENV.PhongFruitCollectorRunning and not ENV.PhongFruitCollectorStop do
+        if pollRemoteCommand() then
+            break
+        end
+        task.wait(REMOTE_POLL_INTERVAL)
+    end
+end)
+
 local CONFIG_FOLDER = "PhongFruitCollector"
 local COUNTER_FILE = CONFIG_FOLDER .. "/fruit_count.json"
-local HOP_DELAY = 3
+local HOP_DELAY = 0.5
 local MOVE_SPEED = 190 -- studs per second
-local SCAN_DELAY = 1.0
+local SCAN_DELAY = 0.5
 local FRUIT_NAME_KEY = "Fruit"
 
 local function safeCall(fn, ...)
@@ -938,79 +1055,350 @@ local function moveToFruit(handle)
     return handle.Parent ~= nil
 end
 
--- Server hop uses the same in-game __ServerBrowser RemoteFunction pattern
--- as the supplied source. It avoids the current JobId and retries safely.
+-- Server hop: based on the extracted RandomServerHop flow.
+-- Uses Blox Fruits' in-game __ServerBrowser remote as the source of truth.
+-- Requests are sequential, candidates are validated, and one is selected randomly.
 local hopping = false
--- Lưu 20 server gần nhất đã hop vào — không vào lại
-local VISITED_MAX = 20
-local _visitedQueue = {}   -- thứ tự vào (index 1 = cũ nhất)
-local _visitedSet   = {}   -- tra cứu nhanh O(1)
+local VISITED_MAX = 40
+local MAX_HOP_PAGES = 8
+local MAX_SERVER_PLAYERS = 12
+local HOP_RETRY_COOLDOWN = 6
+local _visitedQueue = {}
+local _visitedSet = {}
+local _nextHopAllowedAt = 0
+local hopRandom = Random.new()
 
 local function markVisited(jobId)
-    if not jobId or jobId == "" or _visitedSet[jobId] then return end
+    if type(jobId) ~= "string" or jobId == "" or _visitedSet[jobId] then
+        return
+    end
+
     _visitedSet[jobId] = true
     table.insert(_visitedQueue, jobId)
-    -- Nếu vượt quá 20, xóa cái cũ nhất
+
     if #_visitedQueue > VISITED_MAX then
         local oldest = table.remove(_visitedQueue, 1)
         _visitedSet[oldest] = nil
     end
 end
 
--- Đánh dấu server hiện tại ngay khi script chạy
+-- Roblox JobIds are GUID-shaped strings. Reject malformed entries before use.
+local function isValidJobId(jobId)
+    if type(jobId) ~= "string" or #jobId ~= 36 then
+        return false
+    end
+
+    if jobId:sub(9, 9) ~= "-"
+        or jobId:sub(14, 14) ~= "-"
+        or jobId:sub(19, 19) ~= "-"
+        or jobId:sub(24, 24) ~= "-" then
+        return false
+    end
+
+    local compact = jobId:gsub("%-", "")
+    return #compact == 32 and compact:match("^[%x]+$") ~= nil
+end
+
 if game.JobId and game.JobId ~= "" then
     markVisited(game.JobId)
 end
 
-local function hopServer()
-    if hopping then return end
-    hopping = true
+-- Auto-load the configured script after a successful server teleport.
+-- This runs only when a hop is about to be requested.
+local AutoLoadEnabled = true
+local autoLoadQueued = false
 
-    local browser = ReplicatedStorage:FindFirstChild("__ServerBrowser")
-    if not browser or not browser:IsA("RemoteFunction") then
-        setStatus("Server browser remote not found", false)
-        hopping = false
+local function SetupAutoLoad(enabled)
+    AutoLoadEnabled = enabled == true
+    if not AutoLoadEnabled then
         return false
     end
 
-    -- Spawn 100 coroutine song song (QuantumOnyx style) — tìm server rất nhanh
-    local found = false
-    for page = 1, 100 do
-        if ENV.PhongFruitCollectorStop or found then break end
-        task.spawn(function()
-            if found or ENV.PhongFruitCollectorStop then return end
-            local ok, result = pcall(function()
-                return browser:InvokeServer(page)
-            end)
-            if ok and type(result) == "table" then
-                for jobId, data in pairs(result) do
-                    if found or ENV.PhongFruitCollectorStop then break end
-                    -- Chỉ nhảy vào server dưới 12 người (QuantumOnyx: Count < 12)
-                    local count = type(data) == "table" and (data.Count or data.Players or 0) or 0
-                    if jobId ~= game.JobId and count < 12 and not _visitedSet[jobId] then
-                        found = true
-                        markVisited(jobId)  -- đánh dấu trước khi teleport
-                        setStatus("🌐 Đang hop server...", false)
-                        pcall(function()
-                            browser:InvokeServer("teleport", jobId)
-                        end)
+    if autoLoadQueued then
+        return true
+    end
+
+    local queueFunction
+    if syn and type(syn.queue_on_teleport) == "function" then
+        queueFunction = syn.queue_on_teleport
+    elseif type(queue_on_teleport) == "function" then
+        queueFunction = queue_on_teleport
+    end
+
+    if not queueFunction then
+        warn("Executor không hỗ trợ queue_on_teleport")
+        return false
+    end
+
+    local reloadScript = [[
+        repeat task.wait() until game:IsLoaded()
+        local env = (getgenv and getgenv()) or _G
+        env.PhongFruitAutoLoadedAfterHop = true
+        loadstring(game:HttpGet(
+            "https://cathub.fr/load/6aacbb59fc0d691bf0ed6f8c4046fc0c"
+        ))()
+    ]]
+
+    local ok, err = pcall(queueFunction, reloadScript)
+    if not ok then
+        warn("Không thể xếp hàng auto-load: " .. tostring(err))
+        return false
+    end
+
+    autoLoadQueued = true
+    return true
+end
+
+local function getServerBrowser()
+    local browser = ReplicatedStorage:FindFirstChild("__ServerBrowser")
+    if browser and browser:IsA("RemoteFunction") then
+        return browser
+    end
+    return nil
+end
+
+local function findRandomInGameServer(browser)
+    local currentJobId = tostring(game.JobId or "")
+
+    for page = 1, MAX_HOP_PAGES do
+        if ENV.PhongFruitCollectorStop then
+            return nil, "Stopped"
+        end
+
+        -- Match the extracted source: __ServerBrowser:InvokeServer(page).
+        local requestOk, servers = pcall(function()
+            return browser:InvokeServer(page)
+        end)
+
+        if not requestOk then
+            return nil, "Server browser request failed: " .. tostring(servers)
+        end
+
+        local candidates = {}
+        if type(servers) == "table" then
+            for jobId, serverInfo in pairs(servers) do
+                if ENV.PhongFruitCollectorStop then
+                    return nil, "Stopped"
+                end
+
+                if isValidJobId(jobId)
+                    and jobId ~= currentJobId
+                    and not _visitedSet[jobId]
+                    and type(serverInfo) == "table" then
+
+                    local playerCount = tonumber(serverInfo.Count or serverInfo.Players)
+                    if playerCount and playerCount >= 0
+                        and playerCount < MAX_SERVER_PLAYERS then
+                        candidates[#candidates + 1] = jobId
                     end
                 end
             end
-        end)
+        end
+
+        -- The extracted source stops at the first page containing candidates.
+        if #candidates > 0 then
+            return candidates[hopRandom:NextInteger(1, #candidates)], nil, #candidates
+        end
+
+        -- InvokeServer already yields for the response; no extra delay is needed.
     end
 
-    -- Chờ tối đa 8s để một trong các coroutine tìm được server
-    local t0 = os.clock()
-    repeat task.wait(0.1) until found
-        or os.clock() - t0 >= 8
-        or ENV.PhongFruitCollectorStop
+    return nil, "No eligible server found in " .. tostring(MAX_HOP_PAGES) .. " pages"
+end
+
+-- Secondary fallback: Roblox's public-server listing + TeleportService.
+-- It is used only if the in-game ServerBrowser path is unavailable or fails.
+local TeleportService = game:GetService("TeleportService")
+local MAX_API_HOP_PAGES = 3
+
+local function requestPublicServerPage(cursor)
+    local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId)
+        .. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true"
+    if cursor and cursor ~= "" then
+        url = url .. "&cursor=" .. HttpService:UrlEncode(cursor)
+    end
+
+    local response, requestError = remoteRequest({
+        Url = url,
+        Method = "GET",
+        Headers = { ["Accept"] = "application/json" },
+    })
+    if not response then
+        return nil, requestError or "Public server HTTP request failed"
+    end
+
+    local statusCode = tonumber(response.StatusCode or response.status_code)
+    if statusCode ~= 200 or type(response.Body) ~= "string" then
+        return nil, "Public server HTTP status: " .. tostring(statusCode or "unknown")
+    end
+
+    local decodeOk, payload = pcall(function()
+        return HttpService:JSONDecode(response.Body)
+    end)
+    if not decodeOk or type(payload) ~= "table" or type(payload.data) ~= "table" then
+        return nil, "Could not decode public server list"
+    end
+
+    return payload, nil
+end
+
+local function findRandomPublicServer()
+    local cursor = nil
+    for page = 1, MAX_API_HOP_PAGES do
+        if ENV.PhongFruitCollectorStop then
+            return nil, "Stopped"
+        end
+
+        local payload, requestError = requestPublicServerPage(cursor)
+        if not payload then
+            return nil, requestError
+        end
+
+        local candidates = {}
+        for _, server in ipairs(payload.data) do
+            local jobId = server and server.id
+            local playing = tonumber(server and server.playing)
+            local capacity = tonumber(server and server.maxPlayers) or math.huge
+
+            if isValidJobId(jobId)
+                and jobId ~= tostring(game.JobId or "")
+                and not _visitedSet[jobId]
+                and playing ~= nil
+                and playing >= 0
+                and playing < MAX_SERVER_PLAYERS
+                and playing < capacity then
+                candidates[#candidates + 1] = jobId
+            end
+        end
+
+        if #candidates > 0 then
+            return candidates[hopRandom:NextInteger(1, #candidates)], nil, #candidates
+        end
+
+        cursor = payload.nextPageCursor
+        if not cursor then
+            break
+        end
+        -- Continue immediately; the HTTP request already provides the pacing.
+    end
+
+    return nil, "No eligible server in public API pages"
+end
+
+local function tryPublicApiFallback()
+    local targetJobId, searchError, candidateCount = findRandomPublicServer()
+    if not targetJobId then
+        return false, searchError or "No public server candidate"
+    end
+
+    if ENV.PhongFruitCollectorStop then
+        return false, "Stopped"
+    end
+
+    setStatus(
+        "🌐 Dự phòng: chuyển server... (" .. tostring(candidateCount) .. " lựa chọn)",
+        true
+    )
+
+    -- Queue the reload before requesting the public-server teleport fallback.
+    if AutoLoadEnabled then
+        SetupAutoLoad(true)
+    end
+
+    local teleportOk, teleportError = pcall(function()
+        TeleportService:TeleportToPlaceInstance(game.PlaceId, targetJobId, LocalPlayer)
+    end)
+
+    if not teleportOk then
+        return false, "TeleportService failed: " .. tostring(teleportError)
+    end
+
+    markVisited(targetJobId)
+    _nextHopAllowedAt = os.clock() + HOP_RETRY_COOLDOWN
+    return true
+end
+
+local function hopServer()
+    if hopping or ENV.PhongFruitCollectorStop then
+        return false
+    end
+
+    if os.clock() < _nextHopAllowedAt then
+        return false
+    end
+
+    hopping = true
+    local success = false
+    local failureReason = nil
+
+    local runOk, runError = pcall(function()
+        setStatus("🌐 Đang tìm server mới...", true)
+
+        -- Primary route: extracted RandomServerHop / in-game ServerBrowser.
+        local browser = getServerBrowser()
+        if browser then
+            local targetJobId, searchError, candidateCount = findRandomInGameServer(browser)
+            if targetJobId and not ENV.PhongFruitCollectorStop then
+                setStatus(
+                    "🌐 Đang chuyển server... (" .. tostring(candidateCount) .. " lựa chọn)",
+                    true
+                )
+
+                -- Queue the reload before requesting the in-game teleport.
+                if AutoLoadEnabled then
+                    SetupAutoLoad(true)
+                end
+
+                local teleportOk, teleportResult = pcall(function()
+                    return browser:InvokeServer("teleport", targetJobId)
+                end)
+
+                if teleportOk and teleportResult ~= false then
+                    markVisited(targetJobId)
+                    _nextHopAllowedAt = os.clock() + HOP_RETRY_COOLDOWN
+                    success = true
+                else
+                    failureReason = teleportOk
+                        and "Game server browser rejected the target server"
+                        or ("In-game teleport failed: " .. tostring(teleportResult))
+                end
+            else
+                failureReason = searchError or "No eligible in-game server"
+            end
+        else
+            failureReason = "__ServerBrowser RemoteFunction not found"
+        end
+
+        -- Fallback route if the game's own browser cannot find/accept a target.
+        if not success and not ENV.PhongFruitCollectorStop
+            and failureReason ~= "Stopped" then
+            local fallbackOk, fallbackError = tryPublicApiFallback()
+            if fallbackOk then
+                success = true
+            else
+                failureReason = tostring(failureReason or "In-game hop failed")
+                    .. " | fallback: " .. tostring(fallbackError or "failed")
+            end
+        end
+    end)
 
     hopping = false
-    if not found then
-        setStatus("Hop failed • resuming scan...", false)
+
+    if not runOk then
+        failureReason = tostring(runError)
     end
-    return found
+
+    if success then
+        -- The game should begin teleporting after the remote accepts the request.
+        return true
+    end
+
+    if failureReason ~= "Stopped" and not ENV.PhongFruitCollectorStop then
+        _nextHopAllowedAt = os.clock() + 2
+        setStatus("Hop failed • " .. tostring(failureReason or "Unknown error"), false)
+    end
+
+    return false
 end
 
 -- Main automatic loop ---------------------------------------------------------
@@ -1070,7 +1458,7 @@ task.spawn(function()
                 if not ENV.PhongFruitCollectorStop then
                     hopServer()
                 end
-                task.wait(0.5)
+                task.wait(0.15)
             end
         end
         task.wait(SCAN_DELAY)
